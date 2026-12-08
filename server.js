@@ -966,6 +966,83 @@ async function handleRequest(req, res) {
         }catch(error){await client.query('ROLLBACK').catch(()=>{});throw error;}
         finally{client.release();}
       }
+      if (req.method === 'POST' && url.pathname === '/api/admin/products/bulk') {
+        const b=await readBody(req);
+        const ids=Array.isArray(b.product_ids)?[...new Set(b.product_ids.filter(id=>typeof id==='string'&&/^[0-9a-f-]{36}$/i.test(id)))]:[];
+        const warehouse=safeString(b.warehouse,30);
+        const mode=b.mode;
+        if(!ids.length||ids.length>200)return json(res,400,{error:'Оберіть від 1 до 200 товарів.'});
+        if(!['Склад 1','Склад 2','Склад 3'].includes(warehouse))return json(res,400,{error:'Оберіть склад для масової зміни.'});
+        if(!['availability','price'].includes(mode))return json(res,400,{error:'Оберіть дію: наявність або ціна.'});
+        let availability=null, adjustmentType=null, direction=null, value=null;
+        if(mode==='availability'){
+          availability=b.availability;
+          if(!['available','check','unavailable'].includes(availability))return json(res,400,{error:'Оберіть коректний статус наявності.'});
+        }else{
+          adjustmentType=b.adjustment_type;
+          direction=b.direction;
+          value=Number(b.value);
+          if(!['amount','percent'].includes(adjustmentType))return json(res,400,{error:'Некоректний тип зміни ціни.'});
+          if(!['increase','decrease'].includes(direction))return json(res,400,{error:'Оберіть збільшення або зменшення.'});
+          if(!Number.isFinite(value)||value<=0||value>(adjustmentType==='percent'?500:100000))return json(res,400,{error:'Вкажіть коректне значення зміни ціни.'});
+        }
+        const client=await pool.connect();
+        try{
+          await client.query('BEGIN');
+          const {rows}=await client.query(`select o.id,o.product_id,o.retail_price,o.availability,p.name
+            from supplier_offers o
+            join products p on p.id=o.product_id
+            join suppliers s on s.id=o.supplier_id
+            where o.product_id=any($1::uuid[]) and s.name=$2 and s.is_active=true and o.is_active=true
+            for update of o`,[ids,warehouse]);
+          const foundIds=new Set(rows.map(row=>row.product_id));
+          const missing=ids.filter(id=>!foundIds.has(id));
+          const changes=[];
+          if(mode==='availability'){
+            for(const row of rows){
+              await client.query('update supplier_offers set availability=$1,updated_at=now() where id=$2',[availability,row.id]);
+              changes.push({id:row.product_id,name:row.name,old_value:row.availability,new_value:availability});
+              await client.query('insert into audit_log(action,entity_type,entity_id,details) values($1,$2,$3,$4)',
+                ['product.bulk_availability','product',row.product_id,JSON.stringify({warehouse,from:row.availability,to:availability})]);
+            }
+          }else{
+            const calculated=rows.map(row=>{
+              const oldPrice=Number(row.retail_price);
+              if(!Number.isFinite(oldPrice)||oldPrice<=0)return {row,error:'Ціна не задана'};
+              const delta=adjustmentType==='percent'?oldPrice*value/100:value;
+              const raw=direction==='increase'?oldPrice+delta:oldPrice-delta;
+              const newPrice=Math.round((raw+Number.EPSILON)*100)/100;
+              if(!Number.isFinite(newPrice)||newPrice<=0)return {row,error:'Нова ціна буде нульовою або від’ємною'};
+              return {row,oldPrice,newPrice};
+            });
+            const invalid=calculated.filter(x=>x.error);
+            if(invalid.length){
+              await client.query('ROLLBACK');
+              return json(res,400,{error:'Зміна скасована: для товару «'+invalid[0].row.name+'» '+invalid[0].error.toLowerCase()+'. Зміни не застосовано.',invalid_count:invalid.length});
+            }
+            for(const item of calculated){
+              await client.query('update supplier_offers set retail_price=$1,updated_at=now() where id=$2',[item.newPrice,item.row.id]);
+              changes.push({id:item.row.product_id,name:item.row.name,old_value:item.oldPrice,new_value:item.newPrice});
+              await client.query('insert into audit_log(action,entity_type,entity_id,details) values($1,$2,$3,$4)',
+                ['product.bulk_price','product',item.row.product_id,JSON.stringify({warehouse,adjustment_type:adjustmentType,direction,value,from:item.oldPrice,to:item.newPrice})]);
+            }
+          }
+          await client.query('COMMIT');
+          return json(res,200,{
+            message:mode==='availability'?'Наявність масово оновлено.':'Ціни масово оновлено.',
+            warehouse,
+            updated_count:changes.length,
+            skipped_count:missing.length,
+            skipped_product_ids:missing,
+            changes
+          });
+        }catch(error){
+          await client.query('ROLLBACK').catch(()=>{});
+          throw error;
+        }finally{
+          client.release();
+        }
+      }
       const productMatch=url.pathname.match(/^\/api\/admin\/products\/([0-9a-f-]{36})$/i);
       if (req.method === 'PATCH' && productMatch) {
         const b=await readBody(req), id=productMatch[1];
