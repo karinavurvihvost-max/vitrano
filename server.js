@@ -887,6 +887,72 @@ async function handleRequest(req, res) {
           return json(res,201,{id:p.rows[0].id,message:'Товар створено.'});
         } catch(e){await client.query('ROLLBACK').catch(()=>{});throw e;} finally{client.release();}
       }
+      const productFullMatch=url.pathname.match(/^\\/api\\/admin\\/products\\/([0-9a-f-]{36})\\/full$/i);
+      if(req.method==='PATCH'&&productFullMatch){
+        const b=await readBody(req),id=productFullMatch[1];
+        const name=safeString(b.name,180),description=safeString(b.description,3000);
+        const categories=Array.isArray(b.categories)?b.categories:[b.category];
+        if(name.length<2)return json(res,400,{error:'Вкажіть назву товару довжиною щонайменше 2 символи.'});
+        if(!Array.isArray(categories)||!categories.length||categories.some(x=>!safeString(x,100)))return json(res,400,{error:'Оберіть щонайменше одну категорію товару.'});
+        const rawPromo=b.promo_price;
+        const promo=rawPromo===null||rawPromo===''||rawPromo===undefined?null:Number(rawPromo);
+        if(rawPromo!==null&&rawPromo!==''&&rawPromo!==undefined&&(!Number.isFinite(promo)||promo<0))return json(res,400,{error:'Некоректна акційна ціна.'});
+        const start=b.promotion_start?new Date(b.promotion_start):null;
+        const end=b.promotion_end?new Date(b.promotion_end):null;
+        if(b.promotion_start&&Number.isNaN(start.getTime()))return json(res,400,{error:'Некоректна дата початку акції.'});
+        if(b.promotion_end&&Number.isNaN(end.getTime()))return json(res,400,{error:'Некоректна дата завершення акції.'});
+        if(start&&end&&end<=start)return json(res,400,{error:'Завершення акції має бути пізніше початку.'});
+        const mainImage=b.main_image_url===null?'':(typeof b.main_image_url==='string'?b.main_image_url:'');
+        if(mainImage&&(!/^https:\/\//i.test(mainImage)&&!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(mainImage)))return json(res,400,{error:'Головне фото має бути HTTPS-посиланням або JPG, PNG чи WebP.'});
+        if(mainImage.length>1500000)return json(res,400,{error:'Фото завелике. Виберіть менше фото.'});
+        const imageUrls=Array.isArray(b.image_urls)?b.image_urls:[];
+        if(imageUrls.length>8||imageUrls.some(x=>typeof x!=='string'||(!/^https:\/\//i.test(x)&&!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(x))||x.length>1500000))return json(res,400,{error:'Фото: додайте до 8 коректних HTTPS-посилань або зображень JPG, PNG чи WebP.'});
+        const allowedWarehouses=['Склад 1','Склад 2','Склад 3'];
+        const warehouses=Array.isArray(b.warehouses)?b.warehouses:[];
+        if(!warehouses.length||warehouses.some(w=>!allowedWarehouses.includes(w.name)))return json(res,400,{error:'Оберіть щонайменше один склад.'});
+        if(new Set(warehouses.map(w=>w.name)).size!==warehouses.length)return json(res,400,{error:'Склад не можна додавати двічі.'});
+        for(const w of warehouses){
+          const retail=Number(w.retail_price),cost=w.purchase_cost===null||w.purchase_cost===''?null:Number(w.purchase_cost);
+          const markup=Number(w.markup_value);
+          if(!Number.isFinite(retail)||retail<=0)return json(res,400,{error:'Вкажіть ціну продажу більше нуля для '+w.name+'.'});
+          if(cost!==null&&(!Number.isFinite(cost)||cost<0))return json(res,400,{error:'Некоректна собівартість для '+w.name+'.'});
+          if(!['available','check','unavailable'].includes(w.availability))return json(res,400,{error:'Некоректна наявність для '+w.name+'.'});
+          if(!['amount','percent'].includes(w.markup_type)||!Number.isFinite(markup)||markup<0)return json(res,400,{error:'Перевірте тип і значення націнки для '+w.name+'.'});
+        }
+        await ensureProductCategories();
+        const client=await pool.connect();
+        try{
+          await client.query('BEGIN');
+          const found=await client.query('select id from products where id=$1 for update',[id]);
+          if(!found.rowCount){await client.query('ROLLBACK');return json(res,404,{error:'Товар не знайдено.'});}
+          const categoryIds=await resolveProductCategoryIds(client,categories);
+          await client.query('delete from product_categories where product_id=$1',[id]);
+          for(const categoryId of categoryIds)await client.query('insert into product_categories(product_id,category_id) values($1,$2) on conflict do nothing',[id,categoryId]);
+          await client.query(`update products set name=$2,description=$3,is_visible=$4,promo_price=$5,promotion_start=$6,promotion_end=$7,main_image_url=$8,image_urls=$9,category_id=$10,characteristics=coalesce(characteristics,'{}'::jsonb)||jsonb_strip_nulls(jsonb_build_object('vitrano_top_product',$11::boolean,'vitrano_show_promo',$12::boolean)),updated_at=now() where id=$1`,
+            [id,name,description,b.is_visible===true||b.is_visible==='true',promo,start,end,mainImage||null,imageUrls,categoryIds[0],Boolean(b.is_top_product),Boolean(b.show_in_promotions)]);
+          if(b.is_visible===true||b.is_visible==='true')await client.query('update categories set is_visible=true where id=any($1::uuid[])',[categoryIds]);
+          const allowedNames=['Склад 1','Склад 2','Склад 3'],activeNames=warehouses.map(w=>w.name);
+          await client.query(`update supplier_offers o set is_active=false,updated_at=now() from suppliers s where o.supplier_id=s.id and o.product_id=$1 and s.name=any($2::text[]) and not (s.name=any($3::text[]))`,[id,allowedNames,activeNames]);
+          for(const w of warehouses){
+            let supplier=await client.query('select id from suppliers where name=$1 limit 1',[w.name]);
+            if(!supplier.rowCount){
+              const minimum=w.name==='Склад 2'?2:3;
+              supplier=await client.query('insert into suppliers(name,is_active,min_order_items) values($1,true,$2) returning id',[w.name,minimum]);
+            }
+            const retail=Number(w.retail_price),cost=w.purchase_cost===null||w.purchase_cost===''?null:Number(w.purchase_cost);
+            const offer=await client.query(`insert into supplier_offers(product_id,supplier_id,purchase_cost,retail_price,availability,is_active)
+              values($1,$2,$3,$4,$5,true)
+              on conflict(product_id,supplier_id) do update set purchase_cost=excluded.purchase_cost,retail_price=excluded.retail_price,availability=excluded.availability,is_active=true,updated_at=now()
+              returning id`,[id,supplier.rows[0].id,cost,retail,w.availability]);
+            await client.query(`update products set characteristics=jsonb_set(coalesce(characteristics,'{}'::jsonb),'{vitrano_markup}',coalesce(characteristics->'vitrano_markup','{}'::jsonb)||jsonb_build_object($2::text,jsonb_build_object('type',$3::text,'value',$4::numeric)),true),updated_at=now() where id=$1`,
+              [id,offer.rows[0].id,w.markup_type,Number(w.markup_value)]);
+          }
+          await client.query('insert into audit_log(action,entity_type,entity_id) values($1,$2,$3)',['product.update','product',id]);
+          await client.query('COMMIT');
+          return json(res,200,{message:'Зміни товару збережено.',id});
+        }catch(error){await client.query('ROLLBACK').catch(()=>{});throw error;}
+        finally{client.release();}
+      }
       const productMatch=url.pathname.match(/^\/api\/admin\/products\/([0-9a-f-]{36})$/i);
       if (req.method === 'PATCH' && productMatch) {
         const b=await readBody(req), id=productMatch[1];
