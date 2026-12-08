@@ -242,7 +242,7 @@ export async function importSigaCatalog() {
 const passwordHash = password => scryptSync(password, 'vitrano-customer-v1', 64).toString('hex');
 async function ensureWarehouseSchema() {
   await pool.query('alter table suppliers add column if not exists min_order_items integer');
-  await pool.query("update suppliers set min_order_items=case when name='Склад 1' then 3 when name='Склад 2' then 2 when name='Склад 3' then 3 else 1 end where min_order_items is null");
+  await pool.query("update suppliers set min_order_items=case when name='Склад 1' then 3 when name='Склад 2' then 2 else 1 end where min_order_items is null");
 }
 
 async function ensureCustomerAddressSchema() {
@@ -588,8 +588,12 @@ async function handleRequest(req, res) {
           await client.query('ROLLBACK'); return json(res,400,{error:'Не можна поєднувати товари зі складу 1 та складу 2 в одному замовленні. Очистіть кошик і виберіть один склад.'});
         }
         const supplierName = String(offers[0].supplier_name || '').trim();
-        const minResult = await client.query('select coalesce(min_order_items,case when name=$1 then 3 when name=$2 then 2 when name=$3 then 3 else 1 end) as minimum from suppliers where id=$4',['Склад 1','Склад 2','Склад 3',offers[0].supplier_id]);
-        const minimumItems = Number(minResult.rows[0]?.minimum) || (supplierName === 'Склад 1' ? 3 : supplierName === 'Склад 2' ? 2 : supplierName === 'Склад 3' ? 3 : 1);
+        if(!['Склад 1','Склад 2'].includes(supplierName)){
+          await client.query('ROLLBACK');
+          return json(res,400,{error:'Зараз доступні лише Склад 1 та Склад 2. Оберіть один із них.'});
+        }
+        const minResult = await client.query('select coalesce(min_order_items,case when name=$1 then 3 when name=$2 then 2 else 1 end) as minimum from suppliers where id=$3',['Склад 1','Склад 2',offers[0].supplier_id]);
+        const minimumItems = Number(minResult.rows[0]?.minimum) || (supplierName === 'Склад 1' ? 3 : 2);
         const totalItems = ids.reduce((sum,id)=>sum+(merged.get(id)||0),0);
         if (totalItems < minimumItems) {
           await client.query('ROLLBACK');
@@ -642,7 +646,7 @@ async function handleRequest(req, res) {
 
     if (req.method === 'GET' && url.pathname === '/api/warehouses') {
       requireDb();
-      const {rows}=await pool.query("select id,name,is_active,coalesce(min_order_items,case when name='Склад 1' then 3 when name='Склад 2' then 2 when name='Склад 3' then 3 else 1 end) as min_order_items from suppliers where is_active=true and name like 'Склад %' order by name");
+      const {rows}=await pool.query("select id,name,is_active,coalesce(min_order_items,case when name='Склад 1' then 3 when name='Склад 2' then 2 else 1 end) as min_order_items from suppliers where is_active=true and name in ('Склад 1','Склад 2') order by name");
       return json(res,200,{warehouses:rows});
     }
 
@@ -838,14 +842,14 @@ async function handleRequest(req, res) {
       }
       if (req.method === 'POST' && url.pathname === '/api/admin/suppliers/visibility') {
         const b=await readBody(req), name=safeString(b.name,100), visible=b.visible===true;
-        if(!/^Склад \d+$/.test(name)) return json(res,400,{error:'Можна змінювати видимість лише складів VITRANO.'});
+        if(!['Склад 1','Склад 2'].includes(name)) return json(res,400,{error:'Доступні лише Склад 1 та Склад 2.'});
         const result=await pool.query('update suppliers set is_active=$1 where name=$2 returning id,name,is_active,min_order_items',[visible,name]);
         if(!result.rowCount) return json(res,404,{error:'Склад не знайдено в налаштуваннях.'});
         return json(res,200,{supplier:result.rows[0],message:visible?'Склад знову показується покупцям.':'Склад приховано від покупців.'});
       }
       if (req.method === 'POST' && url.pathname === '/api/admin/suppliers/create') {
         const b=await readBody(req), name=safeString(b.name,100), min=Math.floor(Number(b.min_order_items));
-        if(!/^Склад \d+$/.test(name)||!Number.isInteger(min)||min<1||min>100) return json(res,400,{error:'Вкажіть назву складу формату «Склад 3» та мінімум від 1 до 100 товарів.'});
+        if(!['Склад 1','Склад 2'].includes(name)||!Number.isInteger(min)||min<1||min>100) return json(res,400,{error:'Налаштовувати можна лише Склад 1 та Склад 2. Мінімум — від 1 до 100 товарів.'});
         let existing=await pool.query('select id from suppliers where name=$1 order by created_at limit 1',[name]);
         let result;
         if(existing.rowCount) result=await pool.query('update suppliers set min_order_items=$1,updated_at=now() where id=$2 returning id,name,is_active,min_order_items',[min,existing.rows[0].id]);
@@ -854,7 +858,7 @@ async function handleRequest(req, res) {
       }
       if (req.method === 'POST' && url.pathname === '/api/admin/suppliers/offers') {
         const b=await readBody(req), productId=safeString(b.product_id,50), name=safeString(b.warehouse_name,100), price=Number(b.retail_price), cost=b.purchase_cost==null||b.purchase_cost===''?null:Number(b.purchase_cost), availability=['available','check','unavailable'].includes(b.availability)?b.availability:'check';
-        if(!/^Склад \d+$/.test(name)||!productId||!Number.isFinite(price)||price<=0||(cost!==null&&(!Number.isFinite(cost)||cost<0))) return json(res,400,{error:'Перевірте склад, товар, ціну продажу та собівартість.'});
+        if(!['Склад 1','Склад 2'].includes(name)||!productId||!Number.isFinite(price)||price<=0||(cost!==null&&(!Number.isFinite(cost)||cost<0))) return json(res,400,{error:'Доступні лише Склад 1 та Склад 2. Перевірте товар, ціну продажу та собівартість.'});
         const supplier=await pool.query('select id,name from suppliers where name=$1 order by created_at limit 1',[name]);
         if(!supplier.rowCount) return json(res,404,{error:'Спочатку створіть склад.'});
         const product=await pool.query('select id,name from products where id=$1',[productId]);
@@ -864,17 +868,17 @@ async function handleRequest(req, res) {
         return json(res,200,{offer:offer.rows[0],product:product.rows[0],warehouse_name:name,message:'Існуючий товар додано на '+name+' без створення дублікату.'});
       }
       if (req.method === 'GET' && url.pathname === '/api/admin/suppliers') {
-        const {rows}=await pool.query('select id,name,contact_name,phone,messenger,is_active,notes,min_order_items,created_at from suppliers order by created_at desc');
+        const {rows}=await pool.query("select id,name,contact_name,phone,messenger,is_active,notes,min_order_items,created_at from suppliers where name <> 'Склад 3' order by created_at desc");
         return json(res,200,{suppliers:rows});
       }
       if (req.method === 'POST' && url.pathname === '/api/admin/products') {
         const b=await readBody(req), name=safeString(b.name,180), category=safeString(b.category,100), categoryNames=Array.isArray(b.categories)&&b.categories.length?b.categories:[category], mode=safeString(b.supplier_mode,40);
-        const price1=b.price_1==null||b.price_1===''?null:Number(b.price_1), price2=b.price_2==null||b.price_2===''?null:Number(b.price_2), price3=b.price_3==null||b.price_3===''?null:Number(b.price_3);
-        const cost1=b.purchase_cost_1===''||b.purchase_cost_1==null?null:Number(b.purchase_cost_1), cost2=b.purchase_cost_2===''||b.purchase_cost_2==null?null:Number(b.purchase_cost_2), cost3=b.purchase_cost_3===''||b.purchase_cost_3==null?null:Number(b.purchase_cost_3), cost=b.purchase_cost===''||b.purchase_cost==null?null:Number(b.purchase_cost);
-        const warehouseModes={'Склад 1':['Склад 1'],'Склад 2':['Склад 2'],'Склад 3':['Склад 3'],'both':['Склад 1','Склад 2'],'warehouse1_3':['Склад 1','Склад 3'],'warehouse2_3':['Склад 2','Склад 3'],'all':['Склад 1','Склад 2','Склад 3']};
+        const price1=b.price_1==null||b.price_1===''?null:Number(b.price_1), price2=b.price_2==null||b.price_2===''?null:Number(b.price_2);
+        const cost1=b.purchase_cost_1===''||b.purchase_cost_1==null?null:Number(b.purchase_cost_1), cost2=b.purchase_cost_2===''||b.purchase_cost_2==null?null:Number(b.purchase_cost_2), cost=b.purchase_cost===''||b.purchase_cost==null?null:Number(b.purchase_cost);
+        const warehouseModes={'Склад 1':['Склад 1'],'Склад 2':['Склад 2'],'both':['Склад 1','Склад 2']};
         const warehouses=warehouseModes[mode]||[];
-        const prices={'Склад 1':price1,'Склад 2':price2,'Склад 3':price3};
-        const costs={'Склад 1':(cost1===null?cost:cost1),'Склад 2':(cost2===null?cost:cost2),'Склад 3':(cost3===null?cost:cost3)};
+        const prices={'Склад 1':price1,'Склад 2':price2};
+        const costs={'Склад 1':(cost1===null?cost:cost1),'Склад 2':(cost2===null?cost:cost2)};
         if(name.length<2||!categoryNames.some(x=>safeString(x,100))||!warehouses.length||warehouses.some(w=>!Number.isFinite(prices[w])||prices[w]<=0)||(cost!==null&&(!Number.isFinite(cost)||cost<0))||warehouses.some(w=>costs[w]!==null&&(!Number.isFinite(costs[w])||costs[w]<0))) return json(res,400,{error:'Перевірте назву, склад, ціну продажу та собівартість для кожного обраного складу.'});
         const slug=(safeString(b.slug,180)||name).toLowerCase().normalize('NFKD').replace(/[^a-z0-9а-яіїєґ]+/gi,'-').replace(/^-|-$/g,'').slice(0,170)+'-'+Date.now().toString(36);
         const client=await pool.connect();
@@ -920,7 +924,7 @@ async function handleRequest(req, res) {
         if(mainImage.length>1500000)return json(res,400,{error:'Фото завелике. Виберіть менше фото.'});
         const imageUrls=Array.isArray(b.image_urls)?b.image_urls:[];
         if(imageUrls.length>8||imageUrls.some(x=>typeof x!=='string'||(!/^https:\/\//i.test(x)&&!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(x))||x.length>1500000))return json(res,400,{error:'Фото: додайте до 8 коректних HTTPS-посилань або зображень JPG, PNG чи WebP.'});
-        const allowedWarehouses=['Склад 1','Склад 2','Склад 3'];
+        const allowedWarehouses=['Склад 1','Склад 2'];
         const warehouses=Array.isArray(b.warehouses)?b.warehouses:[];
         if(!warehouses.length||warehouses.some(w=>!allowedWarehouses.includes(w.name)))return json(res,400,{error:'Оберіть щонайменше один склад.'});
         if(new Set(warehouses.map(w=>w.name)).size!==warehouses.length)return json(res,400,{error:'Склад не можна додавати двічі.'});
@@ -944,7 +948,7 @@ async function handleRequest(req, res) {
           await client.query(`update products set name=$2,description=$3,is_visible=$4,promo_price=$5,promotion_start=$6,promotion_end=$7,main_image_url=$8,image_urls=$9,category_id=$10,characteristics=coalesce(characteristics,'{}'::jsonb)||jsonb_strip_nulls(jsonb_build_object('vitrano_top_product',$11::boolean,'vitrano_show_promo',$12::boolean)),updated_at=now() where id=$1`,
             [id,name,description,b.is_visible===true||b.is_visible==='true',promo,start,end,mainImage||null,imageUrls,categoryIds[0],Boolean(b.is_top_product),Boolean(b.show_in_promotions)]);
           if(b.is_visible===true||b.is_visible==='true')await client.query('update categories set is_visible=true where id=any($1::uuid[])',[categoryIds]);
-          const allowedNames=['Склад 1','Склад 2','Склад 3'],activeNames=warehouses.map(w=>w.name);
+          const allowedNames=['Склад 1','Склад 2'],activeNames=warehouses.map(w=>w.name);
           await client.query(`update supplier_offers o set is_active=false,updated_at=now() from suppliers s where o.supplier_id=s.id and o.product_id=$1 and s.name=any($2::text[]) and not (s.name=any($3::text[]))`,[id,allowedNames,activeNames]);
           for(const w of warehouses){
             let supplier=await client.query('select id from suppliers where name=$1 limit 1',[w.name]);
@@ -972,7 +976,7 @@ async function handleRequest(req, res) {
         const warehouse=safeString(b.warehouse,30);
         const mode=b.mode;
         if(!ids.length||ids.length>200)return json(res,400,{error:'Оберіть від 1 до 200 товарів.'});
-        if(!['Склад 1','Склад 2','Склад 3'].includes(warehouse))return json(res,400,{error:'Оберіть склад для масової зміни.'});
+        if(!['Склад 1','Склад 2'].includes(warehouse))return json(res,400,{error:'Доступні лише Склад 1 та Склад 2.'});
         if(!['availability','price'].includes(mode))return json(res,400,{error:'Оберіть дію: наявність або ціна.'});
         let availability=null, adjustmentType=null, direction=null, value=null;
         if(mode==='availability'){
@@ -1073,7 +1077,7 @@ async function handleRequest(req, res) {
         }
         if (b.warehouse_names !== undefined) {
           const wanted = [...new Set(Array.isArray(b.warehouse_names) ? b.warehouse_names : [])];
-          if (!wanted.length || wanted.some(n => !/^Склад \d+$/.test(n))) return json(res,400,{error:'Оберіть щонайменше один склад.'});
+          if (!wanted.length || wanted.some(n => !['Склад 1','Склад 2'].includes(n))) return json(res,400,{error:'Доступні лише Склад 1 та Склад 2.'});
           const current = await pool.query(`select o.id,o.supplier_id,o.retail_price,o.purchase_cost,o.availability,o.is_active,s.name as supplier_name
             from supplier_offers o join suppliers s on s.id=o.supplier_id where o.product_id=$1`,[id]);
           const template = current.rows.find(o=>o.is_active) || current.rows[0];
