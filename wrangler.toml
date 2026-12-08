@@ -2,3 +2,8 @@ name = "vitrano-storefront"
 pages_build_output_dir = "."
 compatibility_date = "2026-12-08"
 compatibility_flags = ["nodejs_compat", "enable_nodejs_http_server_modules"]
+
+[[hyperdrive]]
+binding = "HYPERDRIVE"
+id = "97872aacc2cb4a0b8a884f441b69bff3"
+
