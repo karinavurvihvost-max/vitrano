@@ -1851,4 +1851,38 @@ body.vitrano-neon .category-rail-fade{
  body.vitrano-neon .category-rail-fade{bottom:7px;width:13px}
 }
 </style>
+<style id="vitrano-neon-selected-price-contrast">
+/* Price badges must match the selected warehouse, with high text contrast. */
+body.vitrano-neon #detailcontent .warehouse-compare-row
+.supplier-option.selected[data-warehouse="1"]>strong{
+  display:inline-flex!important;
+  align-items:center;
+  padding:6px 9px!important;
+  border:1px solid rgba(154,225,255,.48)!important;
+  border-radius:9px!important;
+  background:linear-gradient(120deg,#087bff 0%,#00a6dc 100%)!important;
+  color:#ffffff!important;
+  text-shadow:0 1px 2px rgba(0,35,90,.28)!important;
+  box-shadow:0 0 14px rgba(0,145,255,.34),inset 0 1px 0 rgba(255,255,255,.28)!important;
+}
+body.vitrano-neon #detailcontent .warehouse-compare-row
+.supplier-option.selected[data-warehouse="2"]>strong{
+  display:inline-flex!important;
+  align-items:center;
+  padding:6px 9px!important;
+  border:1px solid rgba(190,255,218,.55)!important;
+  border-radius:9px!important;
+  background:linear-gradient(120deg,#08a960 0%,#00c77a 100%)!important;
+  color:#ffffff!important;
+  text-shadow:0 1px 2px rgba(0,72,43,.25)!important;
+  box-shadow:0 0 14px rgba(0,190,105,.28),inset 0 1px 0 rgba(255,255,255,.28)!important;
+}
+body.vitrano-neon #detailcontent .warehouse-compare-row
+.supplier-option:not(.selected)>strong{
+  background:rgba(29,93,145,.34)!important;
+  border:1px solid rgba(106,190,245,.2)!important;
+  color:#cceeff!important;
+  text-shadow:none!important;
+}
+</style>
 </body></html>
