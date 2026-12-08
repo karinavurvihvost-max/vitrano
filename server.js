@@ -1,9 +1,7 @@
-import { createServer } from 'node:http';
 import pg from 'pg';
 import { randomBytes, createHash, scryptSync, timingSafeEqual } from 'node:crypto';
 
 const { Pool } = pg;
-const PORT = Number(process.env.PORT || 3000);
 const DATABASE_URL = process.env.DATABASE_URL || '';
 let ALLOWED_ORIGIN = process.env.ALLOWED_ORIGIN || 'https://vitrano-storefront.pages.dev';
 let ALLOWED_ORIGINS = new Set([ALLOWED_ORIGIN, 'https://vitrano-storefront.onrender.com', 'https://front.onrender.com']);
@@ -181,7 +179,7 @@ async function fetchSigaCatalog() {
   if (!unique.length) throw new Error('Не вдалося розібрати товари Siga UA. Імпорт не виконувався.');
   return {items:unique,source:'HTML catalog'};
 }
-async function importSigaCatalog() {
+export async function importSigaCatalog() {
   requireDb();
   const {items,source} = await fetchSigaCatalog();
   if (!items.length) throw new Error('Каталог Siga UA порожній; базу не змінено.');
@@ -272,7 +270,7 @@ async function customerFromRequest(req) {
   return rows[0] || null;
 }
 
-async function handle(req, res) {
+export async function handle(req, res) {
   const origin = req.headers.origin;
   if (origin && !ALLOWED_ORIGINS.has(origin)) return json(res, 403, { error: 'Origin is not allowed' });
   const corsOrigin = origin && ALLOWED_ORIGINS.has(origin) ? origin : ALLOWED_ORIGIN;
@@ -952,4 +950,4 @@ async function handle(req, res) {
     return json(res,status,{error:status===503?'Базу даних ще не підключено.':status>=500?'Помилка сервера. Спробуйте пізніше.':error.message});
   }
 }
-createServer((req,res)=>{handle(req,res);}).listen(PORT,'0.0.0.0',()=>{ console.log(`VITRANO API listening on ${PORT}`); if(process.env.SIGA_IMPORT_ON_START==='true'){ importSigaCatalog().then(result=>console.log('SIGA_IMPORT_RESULT '+JSON.stringify(result))).catch(error=>console.error('SIGA_IMPORT_FAILED '+error.message)); } });
+// HTTP server startup is provided by render-server.js. Cloudflare Pages calls handle() directly.
