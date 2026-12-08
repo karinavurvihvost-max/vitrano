@@ -242,7 +242,7 @@ export async function importSigaCatalog() {
 const passwordHash = password => scryptSync(password, 'vitrano-customer-v1', 64).toString('hex');
 async function ensureWarehouseSchema() {
   await pool.query('alter table suppliers add column if not exists min_order_items integer');
-  await pool.query("update suppliers set min_order_items=case when name='Склад 1' then 3 when name='Склад 2' then 2 else 1 end where min_order_items is null");
+  await pool.query("update suppliers set min_order_items=case when name='Склад 1' then 5 when name='Склад 2' then 2 else 1 end where min_order_items is null");
 }
 
 async function ensureCustomerAddressSchema() {
@@ -593,7 +593,7 @@ async function handleRequest(req, res) {
           return json(res,400,{error:'Зараз доступні лише Склад 1 та Склад 2. Оберіть один із них.'});
         }
         const minResult = await client.query('select coalesce(min_order_items,case when name=$1 then 3 when name=$2 then 2 else 1 end) as minimum from suppliers where id=$3',['Склад 1','Склад 2',offers[0].supplier_id]);
-        const minimumItems = Number(minResult.rows[0]?.minimum) || (supplierName === 'Склад 1' ? 3 : 2);
+        const minimumItems = Number(minResult.rows[0]?.minimum) || (supplierName === 'Склад 1' ? 5 : 2);
         const totalItems = ids.reduce((sum,id)=>sum+(merged.get(id)||0),0);
         if (totalItems < minimumItems) {
           await client.query('ROLLBACK');
