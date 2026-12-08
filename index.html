@@ -1090,7 +1090,15 @@ function renderProducts(){const target=document.querySelector('#products');if(ca
 function showToast(message){const el=document.querySelector('#vitrano-toast');if(!el)return;el.textContent=message;el.style.opacity='1';el.style.transform='translate(-50%,0)';clearTimeout(window.vitranoToastTimer);window.vitranoToastTimer=setTimeout(()=>{el.style.opacity='0';el.style.transform='translate(-50%,18px)'},2200)}function toggleFavorite(id){const added=!favorites.has(id);added?favorites.add(id):favorites.delete(id);saveDemoCart();renderProducts();showToast(added?'♥ Додано до обраного':'♡ Видалено з обраного')}
 function removeFavoriteFromSaved(id,button){if(!favorites.has(id))return;toggleFavorite(id);const card=button?.closest('.product');card?.remove();const grid=document.querySelector('#favoritescatalog #products');if(grid&&!grid.querySelector('.product'))grid.innerHTML='<div class="panel">В обраному поки немає товарів.</div>';}
 function selectDetailWarehouse(n,id){const next=Number(n);if(![1,2].includes(next))return;selectedWarehouse=next;saveStore('vitrano_selected_warehouse',selectedWarehouse);updateWarehouseBadge();renderProducts();renderExtraSections();openDetail(id)}
-function openDetail(id){const p=demoProducts.find(x=>x.id===id);if(!p)return;window.lastViewedProduct=id;rememberProduct(id);const offers=p.offers||[];const offer=offers.find(o=>o.warehouse_index===selectedWarehouse);const basePrice=offer?Number(offer.retail_price)||0:p.price;const price=activePromoPrice(p,basePrice);const available=offer?offer.availability==='available':p.available;const status=o=>!o?'На цьому складі товару немає':o.availability==='available'?'В наявності':o.availability==='unavailable'?'Немає в наявності':'Наявність уточнюється';const warehouseCard=n=>{const o=offers.find(x=>x.warehouse_index===n),isSelected=selectedWarehouse===n;return '<button type="button" data-warehouse="'+n+'" class="supplier-option '+(isSelected?'selected':'')+'" aria-pressed="'+isSelected+'" onclick="selectDetailWarehouse('+n+',&quot;'+p.id+'&quot;)" '+(!o?'':'')+'><span class="supplier-option-info"><b>Склад '+n+(isSelected?' · ✓':'')+'</b><span class="muted">'+esc(status(o))+'</span></span><strong>'+(o?money(o.retail_price):'—')+'</strong></button>'};const compare='<div class="compare-heading">Ціни за складами</div><div class="warehouse-compare-row">'+[1,2].map(warehouseCard).join('')+'</div><div class="compare-note">Обери склад для цієї покупки.</div>';document.querySelector('#detailcontent').innerHTML='<div class="modal-head"><strong>Товар</strong><button class="iconbtn" onclick="closeDetail()">×</button></div><div class="detail-photo">'+imageMarkup(p)+'</div><h2 class="product-detail-title">'+esc(p.name)+'</h2>'+compare+'<p class="muted">'+esc(p.desc)+'</p><div style="display:flex;gap:9px;margin-top:12px"><button class="ghost" style="border-radius:15px" onclick="toggleFavorite(&quot;'+p.id+'&quot;)">♡ Обране</button><button class="primary" style="flex:1;border-radius:15px" '+(available?'':'disabled')+' onclick="addToCart(&quot;'+p.id+'&quot;,&quot;'+(offer?.id||'')+'&quot;);closeDetail()">🛒 Додати до кошика</button></div><div id="reviewsArea" class="review-panel"><h3 style="margin:0 0 8px">Відгуки покупців</h3><p class="muted">Завантажуємо відгуки…</p></div>';document.querySelector('#detail').classList.add('show');const detailModal=document.querySelector('#detailcontent');const detailBackdrop=document.querySelector('#detail');detailModal.scrollTop=0;detailBackdrop.scrollTop=0;requestAnimationFrame(()=>{detailModal.scrollTop=0;detailBackdrop.scrollTop=0});loadReviews(id)}
+function playNeonEntry(node){
+ if(!node)return;
+ const reduce=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+ if(reduce)return;
+ node.classList.remove('neon-enter');
+ void node.offsetWidth;
+ node.classList.add('neon-enter');
+}
+function openDetail(id){const p=demoProducts.find(x=>x.id===id);if(!p)return;window.lastViewedProduct=id;rememberProduct(id);const offers=p.offers||[];const offer=offers.find(o=>o.warehouse_index===selectedWarehouse);const basePrice=offer?Number(offer.retail_price)||0:p.price;const price=activePromoPrice(p,basePrice);const available=offer?offer.availability==='available':p.available;const status=o=>!o?'На цьому складі товару немає':o.availability==='available'?'В наявності':o.availability==='unavailable'?'Немає в наявності':'Наявність уточнюється';const warehouseCard=n=>{const o=offers.find(x=>x.warehouse_index===n),isSelected=selectedWarehouse===n;return '<button type="button" data-warehouse="'+n+'" class="supplier-option '+(isSelected?'selected':'')+'" aria-pressed="'+isSelected+'" onclick="selectDetailWarehouse('+n+',&quot;'+p.id+'&quot;)" '+(!o?'':'')+'><span class="supplier-option-info"><b>Склад '+n+(isSelected?' · ✓':'')+'</b><span class="muted">'+esc(status(o))+'</span></span><strong>'+(o?money(o.retail_price):'—')+'</strong></button>'};const compare='<div class="compare-heading">Ціни за складами</div><div class="warehouse-compare-row">'+[1,2].map(warehouseCard).join('')+'</div><div class="compare-note">Обери склад для цієї покупки.</div>';document.querySelector('#detailcontent').innerHTML='<div class="modal-head"><strong>Товар</strong><button class="iconbtn" onclick="closeDetail()">×</button></div><div class="detail-photo">'+imageMarkup(p)+'</div><h2 class="product-detail-title">'+esc(p.name)+'</h2>'+compare+'<p class="muted">'+esc(p.desc)+'</p><div style="display:flex;gap:9px;margin-top:12px"><button class="ghost" style="border-radius:15px" onclick="toggleFavorite(&quot;'+p.id+'&quot;)">♡ Обране</button><button class="primary" style="flex:1;border-radius:15px" '+(available?'':'disabled')+' onclick="addToCart(&quot;'+p.id+'&quot;,&quot;'+(offer?.id||'')+'&quot;);closeDetail()">🛒 Додати до кошика</button></div><div id="reviewsArea" class="review-panel"><h3 style="margin:0 0 8px">Відгуки покупців</h3><p class="muted">Завантажуємо відгуки…</p></div>';document.querySelector('#detail').classList.add('show');const detailModal=document.querySelector('#detailcontent');playNeonEntry(detailModal);const detailBackdrop=document.querySelector('#detail');detailModal.scrollTop=0;detailBackdrop.scrollTop=0;requestAnimationFrame(()=>{detailModal.scrollTop=0;detailBackdrop.scrollTop=0});loadReviews(id)}
 let reviewRating=5;
 async function loadReviews(productId){
  const area=document.querySelector('#reviewsArea');if(!area)return;
@@ -1136,9 +1144,9 @@ function animateCartFeedback(){
  [badge,nav].forEach(el=>{if(!el)return;el.classList.remove('neon-cart-bump');void el.offsetWidth;el.classList.add('neon-cart-bump')});
 }
 function renderCart(){const totalCount=cart.reduce((n,x)=>n+x.qty,0),count=document.querySelector('#count'),badge=document.querySelector('#cartCountBadge');if(count)count.textContent=totalCount;if(badge){badge.textContent=totalCount>99?'99+':String(totalCount);badge.classList.toggle('has-items',totalCount>0)}const checkoutButton=document.querySelector('#cartwindow .panel > button.primary.wide');if(checkoutButton){checkoutButton.hidden=totalCount===0;checkoutButton.disabled=totalCount===0}const items=document.querySelector('#cartitems');if(items)items.innerHTML=cartMarkup();const modalItems=document.querySelector('#cartmodalitems');if(modalItems)modalItems.innerHTML=cartMarkup()}
-function openCartWindow(){const modal=document.querySelector('#cartmodal');modal.classList.add('show');document.body.classList.add('modal-open');document.body.style.overflow='hidden';document.querySelector('#cartwindow').scrollTop=0;renderCart()}
+function openCartWindow(){const modal=document.querySelector('#cartmodal');modal.classList.add('show');playNeonEntry(document.querySelector('#cartwindow'));document.body.classList.add('modal-open');document.body.style.overflow='hidden';document.querySelector('#cartwindow').scrollTop=0;renderCart()}
 function updateCheckoutDelivery(){const carrier=document.querySelector("#checkout-carrier")?.value||"Нова пошта";const branch=document.querySelector("#checkout-branch");if(branch){branch.placeholder=carrier==="Укрпошта"?"Індекс та номер/адреса відділення Укрпошти":"Номер або адреса відділення Нової пошти";branch.autocomplete="off"}const summary=document.querySelector("#checkout-summary");if(summary){const subtotal=cart.reduce((n,x)=>n+(Number(x.price)||0)*(Number(x.qty)||0),0);summary.innerHTML="<b>Підсумок замовлення</b><div style=\"display:flex;justify-content:space-between;gap:12px;margin-top:8px\"><span>Товари</span><b>"+money(subtotal)+"</b></div><div style=\"display:flex;justify-content:space-between;gap:12px;margin-top:6px\"><span>Доставка ("+esc(carrier)+")</span><span>За тарифами перевізника</span></div><div style=\"display:flex;justify-content:space-between;gap:12px;margin-top:8px;border-top:1px solid #d7e5f8;padding-top:8px\"><b>До оплати за товари</b><b>"+money(subtotal)+"</b></div><small class=\"muted\">Вартість доставки не включена: вона залежить від тарифу перевізника.</small>"}}
-function openCheckoutWindow(){if(!cart.length){showToast("Спочатку додайте товари до кошика");return}const result=document.querySelector("#checkoutresult");if(result){result.textContent="";result.classList.add("hidden")}const form=document.querySelector("#checkoutform");if(form){form.hidden=false;const b=form.querySelector("button[type=submit]");if(b){b.disabled=false;b.textContent="Підтвердити замовлення"}}updateCheckoutDelivery();populateCheckoutAddressSelect();document.querySelector("#cartmodal").classList.remove("show");document.querySelector("#checkoutmodal").classList.add("show");document.body.classList.add("modal-open");document.body.style.overflow="hidden";document.querySelector("#checkoutwindow").scrollTop=0}
+function openCheckoutWindow(){if(!cart.length){showToast("Спочатку додайте товари до кошика");return}const result=document.querySelector("#checkoutresult");if(result){result.textContent="";result.classList.add("hidden")}const form=document.querySelector("#checkoutform");if(form){form.hidden=false;const b=form.querySelector("button[type=submit]");if(b){b.disabled=false;b.textContent="Підтвердити замовлення"}}updateCheckoutDelivery();populateCheckoutAddressSelect();document.querySelector("#cartmodal").classList.remove("show");document.querySelector("#checkoutmodal").classList.add("show");document.body.classList.add("modal-open");document.body.style.overflow="hidden";document.querySelector("#checkoutwindow").scrollTop=0;playNeonEntry(document.querySelector('#checkoutwindow'))}
 function closeCheckoutWindow(){document.querySelector("#checkoutmodal").classList.remove("show");const stillOpen=document.querySelector("#cartmodal")?.classList.contains("show")||document.querySelector("#sectionmodal")?.classList.contains("show");document.body.classList.toggle("modal-open",!!stillOpen);document.body.style.overflow=stillOpen?"hidden":""}
 function closeCartWindow(){document.querySelector('#cartmodal').classList.remove('show');const stillOpen=document.querySelector('#sectionmodal')?.classList.contains('show');document.body.classList.toggle('modal-open',!!stillOpen);document.body.style.overflow=stillOpen?'hidden':'';}
 let sectionRestore=[];
@@ -1247,7 +1255,7 @@ function openSectionWindow(where){
  else if(where==='cart'){title.textContent='Кошик';move(document.querySelector('#cartmodal')?.querySelector('#cartwindow'));}
  else if(where==='favorites'){title.textContent='Обране';const source=document.querySelector('#catalog');const clone=source.cloneNode(true);clone.id='favoritescatalog';clone.querySelector('.section-head h2')?.replaceChildren(document.createTextNode('Збережені товари'));clone.querySelector('#search')?.remove();clone.querySelector('#filters')?.remove();const grid=clone.querySelector('#products');if(grid){const fav=[...favorites];grid.innerHTML=demoProducts.filter(p=>fav.includes(p.id)&&(!backendReady||(p.offers||[]).some(o=>o.warehouse_index===selectedWarehouse))).map(p=>{const offer=(p.offers||[]).find(o=>o.warehouse_index===selectedWarehouse);const base=Number(offer?.retail_price??p.price)||0;const price=activePromoPrice(p,base);return '<article class="product" onclick="openDetail(&quot;'+p.id+'&quot;)"><div class="product-image">'+imageMarkup(p)+'</div><h3>'+esc(p.name)+'</h3><div class="product-bottom" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><strong class="price">'+money(price)+'</strong><button class="addbtn" aria-label="Додати до кошика" onclick="event.stopPropagation();addToCart(&quot;'+p.id+'&quot;,&quot;'+(offer?.id||'')+'&quot;)">＋</button><button type="button" class="favorite-remove-btn" style="border:1px solid #f0cbd0;background:#fff5f5;color:#b42335;border-radius:12px;padding:9px 11px;font-size:13px;font-weight:700" onclick="event.stopPropagation();removeFavoriteFromSaved(&quot;'+p.id+'&quot;,this)">Видалити</button></div></article>'}).join('')||'<div class="panel">В обраному поки немає товарів.</div>';}body.appendChild(clone);}
  else if(where==='profile'){title.textContent='Особистий кабінет';renderCustomerAccount(body);}
- const modal=document.querySelector('#sectionmodal');modal.classList.add('show');document.querySelector('#sectionwindow').scrollTop=0;document.body.classList.add('modal-open');document.body.style.overflow='hidden';
+ const modal=document.querySelector('#sectionmodal');modal.classList.add('show');document.querySelector('#sectionwindow').scrollTop=0;playNeonEntry(body);document.body.classList.add('modal-open');document.body.style.overflow='hidden';
 }
 function closeSectionWindow(restore=true){document.querySelector('#sectionmodal').classList.remove('show');if(restore){for(const x of [...sectionRestore].reverse()){if(x.placeholder.parentNode)x.placeholder.parentNode.insertBefore(x.node,x.placeholder);x.placeholder.remove();}sectionRestore=[];}const stillOpen=document.querySelector('#cartmodal')?.classList.contains('show');document.body.classList.toggle('modal-open',!!stillOpen);document.body.style.overflow=stillOpen?'hidden':'';}
 function go(where){if(where==='cart'){openCartWindow();document.querySelectorAll('.navitem').forEach(n=>n.classList.toggle('active',n.dataset.go===where));showToast(cart.length?'Кошик відкрито · товарів: '+cart.reduce((n,x)=>n+x.qty,0):'Кошик порожній');return}if(where==='admin'){openSectionWindow('profile');document.querySelectorAll('.navitem').forEach(n=>n.classList.toggle('active',n.dataset.go===where));showToast('Відкрито профіль покупця');return}openSectionWindow(where);document.querySelectorAll('.navitem').forEach(n=>n.classList.toggle('active',n.dataset.go===where));showToast(({home:'Головну сторінку',catalog:'Каталог',favorites:'Обране',profile:'Профіль покупця'})[where]||'Розділ відкрито')}
@@ -1681,6 +1689,87 @@ body.vitrano-neon #detailcontent .warehouse-compare-row .supplier-option.selecte
 }
 body.vitrano-neon #detailcontent .warehouse-compare-row .supplier-option.selected[data-warehouse="2"] strong{
   color:#086e48!important;
+}
+</style>
+<style id="vitrano-neon-motion-pass">
+/* VITRANO Neon Future — concise motion system */
+@keyframes neonBackdropIn{from{opacity:0}to{opacity:1}}
+@keyframes neonSheetIn{from{opacity:.5;transform:translate3d(0,22px,0) scale(.985)}to{opacity:1;transform:translate3d(0,0,0) scale(1)}}
+@keyframes neonCardIn{from{opacity:0;transform:translate3d(0,12px,0) scale(.99)}to{opacity:1;transform:translate3d(0,0,0) scale(1)}}
+@keyframes neonSectionIn{from{opacity:.45;transform:translate3d(0,9px,0)}to{opacity:1;transform:translate3d(0,0,0)}}
+@keyframes neonImageReady{from{opacity:.72}to{opacity:1}}
+@keyframes neonTapGlow{0%{box-shadow:0 0 0 0 rgba(47,178,255,0)}45%{box-shadow:0 0 0 4px rgba(47,178,255,.16)}100%{box-shadow:0 0 0 0 rgba(47,178,255,0)}}
+body.vitrano-neon .modal-backdrop.show{animation:neonBackdropIn .2s ease-out both}
+body.vitrano-neon .modal-backdrop.show>.modal{animation:neonSheetIn .28s cubic-bezier(.2,.78,.25,1) both;transform-origin:50% 100%}
+body.vitrano-neon #detail.show #detailcontent{animation:neonSheetIn .3s cubic-bezier(.2,.78,.25,1) both}
+body.vitrano-neon .neon-enter{animation:neonSectionIn .27s ease-out both}
+body.vitrano-neon .product{
+  animation:neonCardIn .3s cubic-bezier(.2,.7,.25,1) both;
+  backface-visibility:hidden;
+  transition:transform .18s ease,border-color .18s ease,box-shadow .2s ease;
+}
+body.vitrano-neon .product:nth-child(2){animation-delay:25ms}
+body.vitrano-neon .product:nth-child(3){animation-delay:50ms}
+body.vitrano-neon .product:nth-child(4){animation-delay:75ms}
+body.vitrano-neon .product:nth-child(5){animation-delay:100ms}
+body.vitrano-neon .product:nth-child(6){animation-delay:125ms}
+body.vitrano-neon .product:nth-child(7){animation-delay:150ms}
+body.vitrano-neon .product:nth-child(8){animation-delay:175ms}
+body.vitrano-neon .product:active{transform:scale(.992)}
+body.vitrano-neon .product-image img{transition:transform .28s ease,opacity .22s ease;will-change:transform}
+@media(hover:hover) and (pointer:fine){
+ body.vitrano-neon .product:hover .product-image img{transform:scale(1.035)}
+}
+body.vitrano-neon button,
+body.vitrano-neon a,
+body.vitrano-neon .chip,
+body.vitrano-neon .category,
+body.vitrano-neon .warehouse-card,
+body.vitrano-neon .supplier-option{
+ transition:transform .16s ease,background-color .18s ease,border-color .18s ease,box-shadow .2s ease,color .16s ease;
+ -webkit-tap-highlight-color:transparent;
+}
+body.vitrano-neon button:active:not(:disabled),
+body.vitrano-neon .chip:active,
+body.vitrano-neon .category:active,
+body.vitrano-neon .warehouse-card:active,
+body.vitrano-neon .supplier-option:active{transform:scale(.975)}
+body.vitrano-neon button:focus-visible,
+body.vitrano-neon a:focus-visible,
+body.vitrano-neon input:focus-visible,
+body.vitrano-neon select:focus-visible,
+body.vitrano-neon textarea:focus-visible{
+ outline:2px solid #5bd5ff!important;
+ outline-offset:3px;
+ box-shadow:0 0 0 5px rgba(36,170,255,.14)!important;
+}
+body.vitrano-neon .bottomnav{transition:box-shadow .22s ease,border-color .2s ease,background-color .2s ease}
+body.vitrano-neon .navitem{transition:transform .16s ease,color .16s ease,background .18s ease}
+body.vitrano-neon .navitem.active{animation:neonTapGlow .45s ease-out}
+body.vitrano-neon .neon-cart-warehouse{animation:neonSectionIn .24s ease-out both}
+body.vitrano-neon .neon-cart-warehouse:nth-child(2){animation-delay:50ms}
+body.vitrano-neon .neon-cart-line{animation:neonSectionIn .2s ease-out both}
+body.vitrano-neon .qty button{transition:transform .14s ease,background .16s ease,box-shadow .16s ease}
+body.vitrano-neon .qty button:active{transform:scale(.88);box-shadow:0 0 0 4px rgba(30,166,255,.12)}
+body.vitrano-neon .warehouse-price-chip{transition:transform .16s ease,border-color .18s ease,box-shadow .18s ease,background .18s ease}
+body.vitrano-neon .warehouse-price-chip:active:not(:disabled){transform:scale(.96)}
+body.vitrano-neon .neon-progress span{transition:width .42s cubic-bezier(.2,.75,.2,1)}
+body.vitrano-neon .product-cart:not(:disabled):active,
+body.vitrano-neon .neon-track-link:active,
+body.vitrano-neon .primary:active:not(:disabled){filter:brightness(1.13)}
+@media(max-width:620px){
+ body.vitrano-neon .product{animation-duration:.24s}
+ body.vitrano-neon .modal-backdrop.show>.modal,
+ body.vitrano-neon #detail.show #detailcontent{animation-duration:.24s}
+}
+@media(prefers-reduced-motion:reduce){
+ body.vitrano-neon *,
+ body.vitrano-neon *::before,
+ body.vitrano-neon *::after{
+  animation:none!important;
+  transition:none!important;
+  scroll-behavior:auto!important;
+ }
 }
 </style>
 </body></html>
