@@ -1,5 +1,4 @@
-import { handleAsNodeRequest } from "cloudflare:node";
-import { configureRuntime } from "../../server.js";
+import { handle, configureRuntime } from "../../server.js";
 
 export async function onRequest({ request, env }) {
   const databaseUrl = env.HYPERDRIVE?.connectionString;
@@ -12,10 +11,45 @@ export async function onRequest({ request, env }) {
 
   configureRuntime({
     databaseUrl,
-    allowedOrigin: env.ALLOWED_ORIGIN || "https://vitrano-storefront.pages.dev",
+    allowedOrigin: env.ALLOWED_ORIGIN || "https://vitrano-storefront-git.pages.dev",
     adminApiToken: env.ADMIN_API_TOKEN || "",
     openAdminAccess: false
   });
 
-  return handleAsNodeRequest(3000, request);
+  const incomingUrl = new URL(request.url);
+  const headers = Object.fromEntries(request.headers.entries());
+  const req = {
+    method: request.method,
+    url: incomingUrl.pathname + incomingUrl.search,
+    headers,
+    socket: { remoteAddress: request.headers.get("cf-connecting-ip") || "unknown" },
+    async *[Symbol.asyncIterator]() {
+      if (request.body) {
+        yield await request.text();
+      }
+    }
+  };
+
+  let statusCode = 200;
+  let responseHeaders = {};
+  let responseBody = "";
+  const res = {
+    __corsOrigin: undefined,
+    writeHead(status, headers = {}) {
+      statusCode = status;
+      responseHeaders = { ...responseHeaders, ...headers };
+      return this;
+    },
+    setHeader(name, value) {
+      responseHeaders[name.toLowerCase()] = value;
+      return this;
+    },
+    end(body = "") {
+      responseBody = body;
+      return this;
+    }
+  };
+
+  await handle(req, res);
+  return new Response(responseBody || null, { status: statusCode, headers: responseHeaders });
 }
