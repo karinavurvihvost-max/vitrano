@@ -354,6 +354,20 @@ async function handleRequest(req, res) {
       const params = [], filters = ['p.is_visible=true'];
       if (q) { params.push('%' + q.replace(/[\\%_]/g, '\\$&') + '%'); filters.push(`(p.name ilike $1 escape '\\\\' or coalesce(p.description,'') ilike $1 escape '\\\\')`); }
       if (category) { params.push(category); filters.push(`exists (select 1 from product_categories pcx join categories cx on cx.id=pcx.category_id where pcx.product_id=p.id and cx.slug=${params.length})`); }
+      const pageLimit = Math.max(1, Math.min(12, Math.trunc(Number(url.searchParams.get('limit')) || 12)));
+      const offset = Math.max(0, Math.trunc(Number(url.searchParams.get('offset')) || 0));
+      const totalResult = await pool.query(`
+        select count(*)::int as count
+        from products p
+        where ${filters.join(' and ')}
+          and exists (
+            select 1 from supplier_offers so
+            where so.product_id=p.id and so.is_active=true and so.retail_price is not null
+          )
+      `, params);
+      const pageParams = [...params, pageLimit, offset];
+      const limitParam = pageParams.length - 1;
+      const offsetParam = pageParams.length;
       const { rows } = await pool.query(`
         select p.id,p.sku,p.name,p.slug,p.description,p.characteristics,p.category_id,p.image_urls,p.main_image_url,p.promo_price,p.promotion_start,p.promotion_end,
           coalesce(rv.average_rating,0)::numeric(2,1) as average_rating,coalesce(rv.review_count,0)::int as review_count,
@@ -365,8 +379,15 @@ async function handleRequest(req, res) {
         left join suppliers s on s.id=o.supplier_id and s.is_active=true
         left join (select product_id,avg(rating)::numeric(2,1) as average_rating,count(*)::int as review_count from reviews where status='published' group by product_id) rv on rv.product_id=p.id
         where ${filters.join(' and ')}
-        group by p.id,rv.average_rating,rv.review_count order by p.name asc limit 100`, params);
-      return json(res, 200, { products: rows.filter(p => p.offers.length > 0) });
+        group by p.id,rv.average_rating,rv.review_count order by p.name asc
+        limit $${limitParam} offset $${offsetParam}
+      `, pageParams);
+      return json(res, 200, {
+        products: rows.filter(p => p.offers.length > 0),
+        totalCount: Number(totalResult.rows[0]?.count) || 0,
+        limit: pageLimit,
+        offset
+      });
     }
     const publicReviewMatch=url.pathname.match(/^\/api\/products\/([0-9a-f-]{36})\/reviews$/i);
     if(publicReviewMatch&&req.method==='GET'){
