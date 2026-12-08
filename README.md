@@ -36,3 +36,10 @@
 ## Функціональність і безпека
 
 API обслуговує каталог, пропозиції постачальників, відгуки, профілі та адреси клієнтів, замовлення, ТТН, підтримку, PWA-інсталяції, аналітику й адміністративні операції. Не зберігати DATABASE_URL, ADMIN_API_TOKEN або інші секрети в публічному репозиторії. Не вмикати відкриту адмін-панель. Не підключати VITRANO до бази MarketMix UA. Не видаляти Neon або Render до завершення тестування нової платформи.
+
+
+## Cloudflare database binding
+
+Cloudflare Hyperdrive binding: `HYPERDRIVE` → `vitrano-neon-hyperdrive`.
+
+Pages project: `vitrano-storefront-git`. This binding is configured in both production and preview environments.
