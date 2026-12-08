@@ -5,16 +5,37 @@ import { randomBytes, createHash, scryptSync, timingSafeEqual } from 'node:crypt
 const { Pool } = pg;
 const PORT = Number(process.env.PORT || 3000);
 const DATABASE_URL = process.env.DATABASE_URL || '';
-const ALLOWED_ORIGIN = process.env.ALLOWED_ORIGIN || 'https://vitrano-storefront.onrender.com';
-const ALLOWED_ORIGINS = new Set([ALLOWED_ORIGIN, 'https://vitrano-storefront.onrender.com', 'https://front.onrender.com']);
-const OPEN_ADMIN_ACCESS = process.env.OPEN_ADMIN_ACCESS === 'true';
-const pool = DATABASE_URL ? new Pool({
+let ALLOWED_ORIGIN = process.env.ALLOWED_ORIGIN || 'https://vitrano-storefront.pages.dev';
+let ALLOWED_ORIGINS = new Set([ALLOWED_ORIGIN, 'https://vitrano-storefront.onrender.com', 'https://front.onrender.com']);
+let OPEN_ADMIN_ACCESS = process.env.OPEN_ADMIN_ACCESS === 'true';
+let pool = DATABASE_URL ? new Pool({
   connectionString: DATABASE_URL,
   ssl: DATABASE_URL.includes('neon.tech') ? { rejectUnauthorized: false } : undefined,
   max: 5,
   idleTimeoutMillis: 30000,
   connectionTimeoutMillis: 8000
 }) : null;
+let ADMIN_API_TOKEN = process.env.ADMIN_API_TOKEN || '';
+
+export function configureRuntime(config = {}) {
+  const connectionString = typeof config.databaseUrl === 'string' ? config.databaseUrl.trim() : '';
+  if (!pool && connectionString) {
+    pool = new Pool({
+      connectionString,
+      ssl: connectionString.includes('neon.tech') ? { rejectUnauthorized: false } : undefined,
+      max: 5,
+      idleTimeoutMillis: 30000,
+      connectionTimeoutMillis: 8000
+    });
+  }
+  if (typeof config.allowedOrigin === 'string' && config.allowedOrigin.startsWith('https://')) {
+    ALLOWED_ORIGIN = config.allowedOrigin;
+    ALLOWED_ORIGINS = new Set([ALLOWED_ORIGIN, 'https://vitrano-storefront.onrender.com', 'https://front.onrender.com']);
+  }
+  if (typeof config.adminApiToken === 'string') ADMIN_API_TOKEN = config.adminApiToken;
+  if (typeof config.openAdminAccess === 'boolean') OPEN_ADMIN_ACCESS = config.openAdminAccess;
+}
+
 const RATE_WINDOW_MS = 60_000, RATE_MAX = 12, requests = new Map();
 
 const json = (res, status, body) => {
@@ -572,7 +593,7 @@ async function handle(req, res) {
 
     if (url.pathname.startsWith('/api/admin/')) {
       requireDb();
-      const configured = process.env.ADMIN_API_TOKEN || '';
+      const configured = ADMIN_API_TOKEN;
       if (!OPEN_ADMIN_ACCESS) {
         if (!configured) return json(res,503,{error:'Адмін-доступ ще не налаштований.'});
         if ((req.headers.authorization || '') !== 'Bearer ' + configured) return json(res,401,{error:'Потрібна авторизація адміністратора.'});
