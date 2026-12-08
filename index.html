@@ -1885,4 +1885,119 @@ body.vitrano-neon #detailcontent .warehouse-compare-row
   text-shadow:none!important;
 }
 </style>
+<style id="vitrano-neon-gradient-accent-pass">
+/* Richer gradients and restrained neon accents across the storefront */
+body.vitrano-neon{
+ background:
+  radial-gradient(ellipse at 7% 8%,rgba(0,119,255,.30),transparent 34%),
+  radial-gradient(ellipse at 94% 27%,rgba(0,226,194,.16),transparent 31%),
+  radial-gradient(ellipse at 52% 78%,rgba(103,37,255,.10),transparent 42%),
+  linear-gradient(158deg,#050e1d 0%,#081a32 48%,#06101f 100%)!important;
+}
+body.vitrano-neon .topbar{
+ background:linear-gradient(90deg,rgba(6,20,39,.72),rgba(8,34,59,.48),rgba(5,17,34,.72));
+ border-bottom:1px solid rgba(73,171,255,.24)!important;
+ box-shadow:0 8px 28px rgba(0,0,0,.12);
+}
+body.vitrano-neon .brandmark{
+ background:linear-gradient(135deg,#72e4ff 0%,#168bff 38%,#6557ff 100%)!important;
+ box-shadow:0 0 0 1px rgba(173,235,255,.35),0 0 20px rgba(0,143,255,.42),0 0 34px rgba(95,85,255,.19)!important;
+}
+body.vitrano-neon .section-head h2,
+body.vitrano-neon #catalog .section-head h2{
+ color:#f3f9ff!important;
+ text-shadow:0 0 18px rgba(52,169,255,.18);
+}
+body.vitrano-neon #catalog .section-head h2:before{
+ content:"";display:inline-block;width:4px;height:22px;margin:0 9px 0 0;
+ vertical-align:-4px;border-radius:8px;
+ background:linear-gradient(180deg,#71eaff,#087aff 62%,#8c6bff);
+ box-shadow:0 0 12px rgba(35,184,255,.7);
+}
+body.vitrano-neon .product{
+ border:1px solid transparent!important;
+ background:
+  linear-gradient(155deg,rgba(18,43,73,.98),rgba(7,22,42,.99)) padding-box,
+  linear-gradient(140deg,rgba(87,204,255,.78),rgba(43,129,255,.28) 42%,rgba(18,223,187,.43) 78%,rgba(117,93,255,.48)) border-box!important;
+ box-shadow:0 14px 34px rgba(0,0,0,.29),0 0 17px rgba(0,126,255,.07),inset 0 1px 0 rgba(255,255,255,.055)!important;
+}
+body.vitrano-neon .product:nth-child(3n+2){
+ box-shadow:0 14px 34px rgba(0,0,0,.29),0 0 18px rgba(0,220,178,.08),inset 0 1px 0 rgba(255,255,255,.055)!important;
+}
+body.vitrano-neon .product:hover{
+ border-color:rgba(104,218,255,.72)!important;
+ box-shadow:0 16px 38px rgba(0,0,0,.32),0 0 0 1px rgba(72,186,255,.22),0 0 24px rgba(0,153,255,.2)!important;
+}
+body.vitrano-neon .product-image{
+ border:1px solid rgba(106,193,255,.2);
+ box-shadow:inset 0 0 22px rgba(0,139,255,.12),0 0 15px rgba(0,141,255,.06);
+}
+body.vitrano-neon .product .price{
+ color:#73d8ff!important;
+ text-shadow:0 0 15px rgba(43,173,255,.28);
+}
+body.vitrano-neon .primary,
+body.vitrano-neon .product-cart,
+body.vitrano-neon .addbtn,
+body.vitrano-neon .neon-track-link{
+ background:linear-gradient(112deg,#0873f7 0%,#087fe9 35%,#00b9d5 72%,#13d4ba 100%)!important;
+ background-size:180% 180%!important;
+ border:1px solid rgba(125,225,255,.5)!important;
+ box-shadow:0 8px 22px rgba(0,117,255,.25),0 0 17px rgba(0,190,220,.12),inset 0 1px 0 rgba(255,255,255,.28)!important;
+}
+body.vitrano-neon .primary:hover,
+body.vitrano-neon .product-cart:hover:not(:disabled),
+body.vitrano-neon .addbtn:hover{
+ background-position:100% 50%!important;
+ box-shadow:0 9px 25px rgba(0,117,255,.34),0 0 23px rgba(0,205,220,.22),inset 0 1px 0 rgba(255,255,255,.34)!important;
+}
+body.vitrano-neon .search{
+ border:1px solid rgba(86,181,255,.28)!important;
+ box-shadow:0 7px 23px rgba(0,0,0,.18),inset 0 1px 0 rgba(255,255,255,.035)!important;
+}
+body.vitrano-neon .search:focus{
+ border-color:rgba(80,205,255,.85)!important;
+ box-shadow:0 0 0 3px rgba(0,151,255,.13),0 0 20px rgba(0,164,255,.17)!important;
+}
+body.vitrano-neon .warehouse-card{
+ position:relative;isolation:isolate;
+}
+body.vitrano-neon #warehouses .warehouse-card.active{
+ filter:saturate(1.12);
+}
+body.vitrano-neon .bottomnav{
+ border:1px solid rgba(95,194,255,.5)!important;
+ box-shadow:0 16px 46px rgba(0,0,0,.48),0 0 0 1px rgba(35,149,255,.10),0 0 24px rgba(0,145,255,.2)!important;
+}
+body.vitrano-neon .bottomnav .navitem.active{
+ background:linear-gradient(145deg,#087bff 0%,#168cff 45%,#00b7d1 100%)!important;
+ box-shadow:0 0 0 1px rgba(164,236,255,.58),0 0 20px rgba(0,145,255,.38),0 0 31px rgba(0,194,207,.16),inset 0 1px 0 rgba(255,255,255,.35)!important;
+}
+body.vitrano-neon .neon-cart-warehouse{
+ background:
+  linear-gradient(150deg,rgba(15,42,72,.96),rgba(7,22,42,.97)) padding-box,
+  linear-gradient(135deg,rgba(78,191,255,.58),rgba(0,132,255,.22),rgba(0,220,175,.42)) border-box!important;
+ border:1px solid transparent!important;
+}
+body.vitrano-neon .neon-cart-warehouse.green{
+ background:
+  linear-gradient(150deg,rgba(12,43,58,.97),rgba(6,27,39,.98)) padding-box,
+  linear-gradient(135deg,rgba(56,255,174,.65),rgba(0,199,132,.22),rgba(45,167,255,.32)) border-box!important;
+}
+body.vitrano-neon .category-chip.active{
+ background:linear-gradient(112deg,#087bff 0%,#168eff 42%,#00b5c9 76%,#12d4b3 100%)!important;
+ border-color:rgba(157,238,255,.85)!important;
+ box-shadow:0 0 0 2px rgba(47,178,255,.13),0 7px 19px rgba(0,125,255,.28),0 0 17px rgba(0,183,224,.17),inset 0 1px 0 rgba(255,255,255,.35)!important;
+}
+@media(prefers-reduced-motion:no-preference){
+ body.vitrano-neon .primary,
+ body.vitrano-neon .product-cart,
+ body.vitrano-neon .addbtn{transition:background-position .35s ease,box-shadow .25s ease,transform .16s ease!important}
+}
+@media(prefers-reduced-motion:reduce){
+ body.vitrano-neon .primary,
+ body.vitrano-neon .product-cart,
+ body.vitrano-neon .addbtn{transition:none!important}
+}
+</style>
 </body></html>
