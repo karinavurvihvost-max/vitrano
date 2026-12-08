@@ -1013,7 +1013,7 @@ body.vitrano-neon:before{content:"";position:fixed;inset:0;pointer-events:none;z
 <main id="storefront"><div class="hero-carousel" id="heroCarousel" aria-label="Головні банери"><section class="hero"><div class="hero-copy"><div class="eyebrow">VITRANO · ТВІЙ СВІТ ПОКУПОК</div><h1>Краще для дому та щоденного життя</h1><p>Знаходь потрібні товари, порівнюй пропозиції та обирай зручно.</p><button class="primary" onclick="go('catalog')">Дивитися каталог　→</button></div><div class="hero-art" aria-hidden="true"></div></section></div>
 
 <section class="section top-products-section" id="popularSection"><div class="section-head top-products-head"><h2>Топ товари</h2><button class="top-products-all" type="button" onclick="go('catalog')">Дивитися всі <span aria-hidden="true">→</span></button></div><div class="products top-products-grid" id="popularProducts"></div></section><section class="section" id="promoSection"><div class="section-head"><h2>Акції та знижки</h2><span class="muted">Лише актуальні пропозиції</span></div><div class="products" id="promoProducts"></div></section>
-<section class="section warehouse-section warehouse-section-compact" id="warehouses"><div class="warehouse-cards"><button class="warehouse-card warehouse-one" id="warehousecard1" type="button" aria-pressed="false" onclick="chooseWarehouse(1)"><span class="warehouse-art warehouse-art-one" aria-hidden="true"><span class="warehouse-building">▤</span><span class="warehouse-truck">🚚</span></span><span class="warehouse-main"><b>Склад 1</b><small>Товари та ціни</small><span class="warehouse-selected-badge">✓ ВИБРАНО</span><span class="warehouse-tags"><i>ϟ <em>Каталог</em></i><i>◇ <em>Асортимент</em></i><i>% <em>Вигідні ціни</em></i></span></span><span class="warehouse-arrow">›</span></button><button class="warehouse-card warehouse-two" id="warehousecard2" type="button" aria-pressed="false" onclick="chooseWarehouse(2)"><span class="warehouse-art warehouse-art-two" aria-hidden="true"><span class="warehouse-building">▤</span><span class="warehouse-boxes">▦</span></span><span class="warehouse-main"><b>Склад 2</b><small id="warehousemin2">Мінімум: 2 товари</small><span class="warehouse-selected-badge">✓ ВИБРАНО</span><span class="warehouse-tags"><i>◆ <em>Пропозиції</em></i><i>% <em>Знижки</em></i><i>◇ <em>Оптові ціни</em></i></span></span><span class="warehouse-arrow">›</span></button></div><div id="selectedWarehouseIndicator" class="selected-warehouse-indicator" role="status" aria-live="polite">✓ Ви обрали: Склад 1. Товари та ціни показано для цього складу.</div></section><section class="section" id="categorysection"><div class="section-head"><h2>Категорії товарів</h2></div><div class="categories" id="categories"></div><div class="filters" id="filters"></div></section>
+<section class="section warehouse-section warehouse-section-compact" id="warehouses"><div class="warehouse-cards"><button class="warehouse-card warehouse-one" id="warehousecard1" type="button" aria-pressed="false" onclick="chooseWarehouse(1)"><span class="warehouse-art warehouse-art-one" aria-hidden="true"><span class="warehouse-building">▤</span><span class="warehouse-truck">🚚</span></span><span class="warehouse-main"><b>Склад 1</b><small>Товари та ціни</small><span class="warehouse-selected-badge">✓ ВИБРАНО</span><span class="warehouse-tags"><i>ϟ <em>Каталог</em></i><i>◇ <em>Асортимент</em></i><i>% <em>Вигідні ціни</em></i></span></span><span class="warehouse-arrow">›</span></button><button class="warehouse-card warehouse-two" id="warehousecard2" type="button" aria-pressed="false" onclick="chooseWarehouse(2)"><span class="warehouse-art warehouse-art-two" aria-hidden="true"><span class="warehouse-building">▤</span><span class="warehouse-boxes">▦</span></span><span class="warehouse-main"><b>Склад 2</b><small id="warehousemin2">Мінімум: 2 товари</small><span class="warehouse-selected-badge">✓ ВИБРАНО</span><span class="warehouse-tags"><i>◆ <em>Пропозиції</em></i><i>% <em>Знижки</em></i><i>◇ <em>Оптові ціни</em></i></span></span><span class="warehouse-arrow">›</span></button></div><div id="selectedWarehouseIndicator" class="selected-warehouse-indicator" role="status" aria-live="polite">✓ Ви обрали: Склад 1. Товари та ціни показано для цього складу.</div></section><section class="section neon-category-section" id="categorysection"><div class="section-head category-section-head"><div><span class="category-kicker">VITRANO · КАТАЛОГ</span><h2>Категорії товарів</h2></div><span class="category-active-label" id="activeCategoryLabel">Усі товари</span></div><div class="category-rail-wrap"><div class="categories" id="categories" role="group" aria-label="Категорії товарів"></div><span class="category-rail-fade" aria-hidden="true"></span></div></section>
 <section class="section" id="catalog"><div class="section-head"><h2>Каталог товарів</h2><input id="search" class="search" placeholder="⌕　Пошук товарів…" autocomplete="off"></div><div class="products" id="products"></div></section>
 
 <section class="section" id="recentSection"><div class="section-head"><h2>Нещодавно переглянуті</h2><button class="ghost" onclick="clearRecent()">Очистити</button></div><div class="products" id="recentProducts"></div></section><section class="section" id="similarSection"><div class="section-head"><h2>Схожі товари</h2><span class="muted">Може сподобатися</span></div><div class="products" id="similarProducts"></div></section><section class="vitrano-info-section delivery-info" id="deliveryInfo"><div class="info-heading"><div><span class="info-eyebrow">VITRANO · ЗРУЧНИЙ СЕРВІС</span><h2>Доставка та оплата</h2><p>Швидко, зручно та безпечно</p></div><div class="delivery-illustration" aria-hidden="true">📍 🚚 📦</div></div><div class="delivery-cards"><button class="delivery-card" type="button" onclick="showDeliveryInfo('delivery')"><span class="delivery-icon">🚚</span><b class="delivery-title">Доставка</b><span class="delivery-copy">Нова пошта<br>по всій Україні</span><span class="info-arrow">›</span></button><button class="delivery-card" type="button" onclick="showDeliveryInfo('payment')"><span class="delivery-icon">💳</span><b class="delivery-title">Оплата</b><span class="delivery-copy">Зручні способи<br>оплати</span><span class="info-arrow">›</span></button><button class="delivery-card" type="button" onclick="showDeliveryInfo('check')"><span class="delivery-icon">📦</span><b class="delivery-title">Перевірка</b><span class="delivery-copy">Перевірте товар<br>перед замовленням</span><span class="info-arrow">›</span></button></div></section>
@@ -1066,8 +1066,8 @@ function saveDemoCart(){saveStore('vitrano_demo_cart',cart);saveStore('vitrano_d
 const money=n=>new Intl.NumberFormat('uk-UA',{style:'currency',currency:'UAH',maximumFractionDigits:0}).format(Number(n)||0);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function imageMarkup(p,cls='emoji'){return p.image?'<img loading="lazy" decoding="async" fetchpriority="low" src="'+p.image+'" alt="'+esc(p.name)+'">':'<span class="'+cls+'">'+esc(p.emoji||'📦')+'</span>'}
-function renderCategories(){const el=document.querySelector('#categories');if(!el)return;el.innerHTML=categories.map(([name,ico])=>'<button class="category" type="button" onclick="setCategory(&quot;'+name+'&quot;)"><span class="cat-icon">'+ico+'</span><span>'+name+'</span></button>').join('')}
-function renderFilters(){const el=document.querySelector('#filters');if(!el)return;el.innerHTML=categories.map(([name])=>'<button class="chip '+(activeCategory===name?'active':'')+'" type="button" onclick="setCategory(&quot;'+name+'&quot;)">'+name+'</button>').join('')}
+function renderCategories(){const el=document.querySelector('#categories');if(!el)return;el.innerHTML=categories.map(([name,ico])=>'<button class="category-chip '+(activeCategory===name?'active':'')+'" type="button" aria-pressed="'+(activeCategory===name)+'" onclick="setCategory(&quot;'+name+'&quot;)"><span class="category-chip-icon" aria-hidden="true">'+ico+'</span><span class="category-chip-name">'+esc(name)+'</span>'+(activeCategory===name?'<span class="category-chip-check" aria-hidden="true">✓</span>':'')+'</button>').join('');const label=document.querySelector('#activeCategoryLabel');if(label)label.textContent=activeCategory;const active=el.querySelector('.category-chip.active');if(active&&el.scrollWidth>el.clientWidth){const left=active.offsetLeft-(el.clientWidth-active.offsetWidth)/2;el.scrollTo({left:Math.max(0,left),behavior:'smooth'})}}
+function renderFilters(){return}
 function setCategory(c){activeCategory=c;renderCategories();renderFilters();renderProducts();go('catalog');showToast('Категорія: '+c)}
 function starText(value){const n=Math.max(0,Math.min(5,Math.round(Number(value)||0)));return '★'.repeat(n)+'☆'.repeat(5-n)}
 let recentProductIds=readStore('vitrano_recent_products',[]),popularCounts=readStore('vitrano_popular_counts',{});function rememberProduct(id){recentProductIds=[id,...recentProductIds.filter(x=>x!==id)].slice(0,8);saveStore('vitrano_recent_products',recentProductIds);popularCounts[id]=(Number(popularCounts[id])||0)+1;saveStore('vitrano_popular_counts',popularCounts);renderExtraSections()}function clearRecent(){recentProductIds=[];saveStore('vitrano_recent_products',[]);renderExtraSections()}function renderMiniProducts(el,rows){const node=document.querySelector('#'+el);if(!node)return;const list=(rows||[]).slice(0,el==='recentProducts'?5:4);node.innerHTML=list.length?list.map(p=>{const o=(p.offers||[]).find(x=>x.warehouse_index===selectedWarehouse)||((el==='popularProducts')?(p.offers||[]).find(x=>x.availability==='available')||(p.offers||[])[0]:null),base=o?o.retail_price:p.price,price=activePromoPrice(p,base);if(el==='popularProducts'){const subtitle=p.subtitle||p.unit||p.short_description||p.category||'';return '<article class="product top-product-card" onclick="openDetail(&quot;'+p.id+'&quot;)"><div class="top-product-image">'+imageMarkup(p,'emoji')+'<button class="top-product-heart '+(favorites.has(p.id)?'on':'')+'" type="button" aria-label="Додати в обране" onclick="event.stopPropagation();toggleFavorite(&quot;'+p.id+'&quot;)">'+(favorites.has(p.id)?'♥':'♡')+'</button></div><div class="top-product-info"><h3>'+esc(p.name)+'</h3><div class="top-product-subtitle">'+esc(subtitle)+'</div><div class="top-product-bottom"><strong class="top-product-price">'+money(price)+'</strong><button class="top-product-cart" type="button" aria-label="Додати в кошик" onclick="event.stopPropagation();addToCart(&quot;'+p.id+'&quot;,&quot;'+(o?.id||'')+'&quot;)">🛒</button></div></div></article>'}return '<article class="product mini-product" onclick="openDetail(&quot;'+p.id+'&quot;)"><div class="product-image mini-product-image">'+imageMarkup(p)+'</div><h3>'+esc(p.name)+'</h3><div class="product-bottom"><strong class="price">'+money(price)+'</strong><button class="addbtn" aria-label="Переглянути товар">→</button></div></article>'}).join(''):'<div class="panel muted">Поки немає товарів у цьому розділі.</div>'}function renderExtraSections(){const visible=demoProducts.filter(p=>!p.hidden&&(!backendReady||(p.offers||[]).some(o=>o.warehouse_index===selectedWarehouse)));const pinnedTopProducts=demoProducts.filter(p=>!p.hidden&&p.is_top_product);renderMiniProducts('popularProducts',pinnedTopProducts.slice(0,4));const now=new Date();const promos=visible.filter(p=>p.show_in_promotions&&(()=>{const start=p.promotion_start||p.promo_start,end=p.promotion_end||p.promo_end,regular=Number(((p.offers||[]).find(o=>o.warehouse_index===selectedWarehouse)||{}).retail_price??p.price)||0,discount=Number(p.promo_price||p.sale_price||0);return discount>0&&discount<regular&&(!start||new Date(start)<=now)&&(!end||new Date(end)>=now)})());renderMiniProducts('promoProducts',promos);const promoSection=document.querySelector('#promoSection');if(promoSection)promoSection.classList.toggle('hidden',!promos.length);const recentRows=recentProductIds.map(id=>visible.find(p=>p.id===id)).filter(Boolean);renderMiniProducts('recentProducts',recentRows);const recent=document.querySelector('#recentSection');if(recent)recent.classList.toggle('hidden',!recentRows.length);const current=visible.find(p=>p.id===window.lastViewedProduct),similarRows=current?visible.filter(p=>p.id!==current.id&&p.category===current.category).slice(0,4):[],similar=document.querySelector('#similarSection');if(similar)similar.classList.toggle('hidden',!similarRows.length);renderMiniProducts('similarProducts',similarRows)}function activePromoPrice(p,base){const price=Number(p?.promo_price);if(!(price>0&&price<Number(base||0)))return Number(base)||0;const now=Date.now(),start=p.promotion_start?new Date(p.promotion_start).getTime():0,end=p.promotion_end?new Date(p.promotion_end).getTime():Infinity;if((start&&now<start)||(end&&now>end))return Number(base)||0;return price}function warehouseQuickCompare(p){
@@ -1770,6 +1770,85 @@ body.vitrano-neon .primary:active:not(:disabled){filter:brightness(1.13)}
   transition:none!important;
   scroll-behavior:auto!important;
  }
+}
+</style>
+<style id="vitrano-neon-category-rail">
+/* Replace the tall duplicate category grid + filter row with one clean horizontal selector. */
+body.vitrano-neon .neon-category-section{margin-top:20px;margin-bottom:20px}
+body.vitrano-neon .category-section-head{
+ display:flex;flex-direction:row;align-items:flex-end;justify-content:space-between;
+ gap:10px;margin-bottom:11px;
+}
+body.vitrano-neon .category-section-head>div{min-width:0}
+body.vitrano-neon .category-kicker{
+ display:block;margin-bottom:4px;color:#59caff;font-size:9px;font-weight:950;
+ letter-spacing:1.45px;text-transform:uppercase;
+}
+body.vitrano-neon .category-section-head h2{
+ margin:0!important;font-size:20px!important;line-height:1.2;letter-spacing:-.35px;
+ color:#eff8ff!important;
+}
+body.vitrano-neon .category-active-label{
+ display:inline-flex;align-items:center;justify-content:center;max-width:48%;
+ overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+ padding:6px 10px;border:1px solid rgba(56,181,255,.32);border-radius:999px;
+ background:rgba(0,125,255,.12);color:#8bdcff;font-size:10px;font-weight:850;
+}
+body.vitrano-neon .category-rail-wrap{position:relative;min-width:0}
+body.vitrano-neon .categories{
+ display:flex!important;flex-wrap:nowrap!important;align-items:center;gap:8px!important;
+ width:100%;overflow-x:auto;overflow-y:hidden;
+ padding:3px 2px 10px!important;margin:0!important;
+ scroll-snap-type:x mandatory;scroll-behavior:smooth;
+ overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch;
+ scrollbar-width:none;
+}
+body.vitrano-neon .categories::-webkit-scrollbar{display:none}
+body.vitrano-neon .category-chip{
+ position:relative;display:inline-flex!important;flex:0 0 auto;align-items:center;
+ justify-content:flex-start;gap:8px;min-height:45px;min-width:0;
+ padding:7px 12px!important;border-radius:14px!important;
+ border:1px solid rgba(106,177,235,.27)!important;
+ background:linear-gradient(145deg,rgba(18,46,76,.97),rgba(7,24,44,.98))!important;
+ color:#c6ddf4!important;font-size:12px!important;font-weight:800!important;
+ text-align:left;white-space:nowrap;scroll-snap-align:start;
+ box-shadow:0 5px 14px rgba(0,0,0,.15),inset 0 1px 0 rgba(255,255,255,.045)!important;
+}
+body.vitrano-neon .category-chip-icon{
+ width:28px;height:28px;flex:0 0 28px;display:grid;place-items:center;
+ border-radius:9px;background:rgba(72,157,230,.13);
+ border:1px solid rgba(104,185,245,.19);font-size:16px;line-height:1;
+}
+body.vitrano-neon .category-chip-name{display:inline-block}
+body.vitrano-neon .category-chip-check{
+ display:grid;place-items:center;width:16px;height:16px;flex:0 0 16px;
+ margin-left:1px;border-radius:50%;background:#d8fbff;color:#0756a8;
+ font-size:10px;font-weight:1000;
+}
+body.vitrano-neon .category-chip.active{
+ border:1px solid rgba(121,227,255,.9)!important;
+ background:linear-gradient(115deg,#087bff 0%,#008edc 58%,#00b5c6 100%)!important;
+ color:#fff!important;
+ box-shadow:0 0 0 2px rgba(47,178,255,.12),0 7px 18px rgba(0,125,255,.25),inset 0 1px 0 rgba(255,255,255,.3)!important;
+}
+body.vitrano-neon .category-chip.active .category-chip-icon{
+ background:rgba(255,255,255,.17);border-color:rgba(255,255,255,.32);
+}
+body.vitrano-neon .category-chip:active{transform:scale(.97)}
+body.vitrano-neon .category-rail-fade{
+ position:absolute;right:0;top:0;bottom:9px;width:16px;pointer-events:none;
+ background:linear-gradient(90deg,transparent,rgba(7,19,38,.78));
+}
+@media(max-width:620px){
+ body.vitrano-neon .neon-category-section{margin-top:16px;margin-bottom:16px}
+ body.vitrano-neon .category-section-head{align-items:center;margin-bottom:8px}
+ body.vitrano-neon .category-section-head h2{font-size:19px!important}
+ body.vitrano-neon .category-kicker{font-size:8px;letter-spacing:1.2px}
+ body.vitrano-neon .category-active-label{font-size:9px;padding:5px 8px}
+ body.vitrano-neon .categories{gap:7px!important;padding:2px 2px 8px!important}
+ body.vitrano-neon .category-chip{min-height:42px;padding:6px 10px!important;font-size:11px!important;border-radius:13px!important}
+ body.vitrano-neon .category-chip-icon{width:26px;height:26px;flex-basis:26px;font-size:15px}
+ body.vitrano-neon .category-rail-fade{bottom:7px;width:13px}
 }
 </style>
 </body></html>
