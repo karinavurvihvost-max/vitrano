@@ -275,6 +275,40 @@ img{max-width:100%;height:auto}
   .editor-jump.editor-step-nav button{min-width:64px;font-size:10px;padding:8px 6px}
   .editor-actions button{font-size:13px}
 }
+
+/* Bulk product management */
+.bulk-toolbar{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:9px;align-items:center;padding:11px;margin:12px 0;border:1px solid #d8e6f8;border-radius:15px;background:linear-gradient(140deg,#f8fbff,#edf5ff)}
+.bulk-select-visible{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:800;color:#345678;min-width:0}
+.bulk-select-visible input{width:19px;height:19px;min-height:19px;margin:0;accent-color:#0869ed}
+.bulk-toolbar-actions{display:flex;gap:7px;justify-content:flex-end}
+.bulk-toolbar-actions button{min-height:40px;padding:8px 11px;font-size:12px}
+.bulk-toolbar-actions button:disabled{opacity:.45;cursor:not-allowed}
+#bulkSelectionInfo{grid-column:1/-1;font-size:12px}
+.bulk-product-check{position:absolute;left:7px;top:7px;z-index:2;display:grid;place-items:center;width:31px;height:31px;border-radius:10px;background:#ffffffed;border:1px solid #dbe7f6;box-shadow:0 2px 8px #163a651c}
+.bulk-product-check input{width:20px;height:20px;min-height:20px;margin:0;accent-color:#0869ed}
+.product-row-card:has([data-bulk-product]:checked){border-color:#5b9af2;box-shadow:0 0 0 2px #0869ed1b,0 6px 20px #163a6514}
+.bulk-dialog{max-width:620px}
+.bulk-form-content{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:4px 2px 12px;-webkit-overflow-scrolling:touch}
+.bulk-operation-card{border:1px solid #dce8f8;background:#fff;border-radius:15px;padding:13px;margin:12px 0}
+.bulk-operation-card p{margin:8px 0 0;line-height:1.4}
+.bulk-price-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.bulk-preview{background:#f2f7ff;border:1px solid #dce8f8;border-radius:15px;padding:12px;margin:12px 0}
+.bulk-preview-list{display:grid;gap:7px;margin-top:10px;max-height:260px;overflow-y:auto}
+.bulk-preview-row{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:8px 9px;background:#fff;border:1px solid #e3ebf7;border-radius:10px;font-size:12px}
+.bulk-preview-row span{min-width:0;overflow-wrap:anywhere;font-weight:700;color:#304b6a}
+.bulk-preview-row small{flex:0 0 auto;color:#147348;text-align:right;font-weight:750}
+.bulk-preview-row.skipped small{color:#9a6a12}
+.bulk-preview-row.invalid small{color:#b42318}
+#bulkApply:disabled{opacity:.45;cursor:not-allowed}
+@media(max-width:600px){
+  .bulk-toolbar{grid-template-columns:1fr;gap:8px;padding:10px}
+  .bulk-toolbar-actions{display:grid;grid-template-columns:1fr 1.2fr}
+  .bulk-toolbar-actions button{min-height:44px;font-size:12px}
+  .bulk-dialog{width:100%;height:100dvh;max-height:100dvh;min-height:0;margin:0;border-radius:0;padding:calc(10px + env(safe-area-inset-top)) 12px calc(10px + env(safe-area-inset-bottom))}
+  .bulk-form-content{padding-top:7px}
+  .bulk-price-grid{grid-template-columns:1fr}
+  .bulk-preview-row{font-size:11px}
+}
 </style><main><header><div><div class="brand">VITRANO</div><div class="muted">Адміністрування магазину</div></div><a href="/" style="color:#0869ed">До магазину ↗</a></header>
 
 <section id="app"><div class="card"><div class="row"><h1>Панель керування</h1><button id="refresh" class="primary">Оновити</button><button id="logout">Вийти</button></div><div class="stats" id="stats"></div>
@@ -289,7 +323,61 @@ img{max-width:100%;height:auto}
   </div>
 </div></div>
 <nav class="tabs"><button class="active" data-tab="products">Товари</button><button data-tab="orders">Замовлення</button><button data-tab="customers">👥 Покупці</button><button data-tab="installs">📲 Встановлення</button><button data-tab="reviews">Відгуки ★</button><button data-tab="chat">💬 Чат із покупцями</button><button data-tab="finance">Фінанси</button><button data-tab="analytics">📊 Аналітика</button><button data-tab="add">＋ Додати товар</button><button data-tab="banner">Головний банер</button></nav>
-<section id="products" class="card"><div class="row"><h2>Каталог</h2><div class="order-toolbar-actions"><span id="productCount" class="muted"></span><button type="button" class="order-export" onclick="exportProducts()">⇩ Експорт товарів</button></div></div><input id="productSearch" type="search" placeholder="Пошук товару за назвою або категорією…" autocomplete="off"><div class="orders-toolbar" style="margin:10px 0"><select id="productAvailabilityFilter" aria-label="Фільтр наявності"><option value="all">Усі товари</option><option value="published">Опубліковані</option><option value="available">Лише в наявності</option><option value="check">Уточнюється</option><option value="unavailable">Немає в наявності</option><option value="low_margin">Низька маржа (до 15%)</option><option value="hidden">Приховані товари</option></select><div id="inventoryStats" class="order-stats"></div></div><div id="pr" class="product-grid"><div class="empty-card">Завантаження товарів…</div></div></section>
+<section id="products" class="card"><div class="row"><h2>Каталог</h2><div class="order-toolbar-actions"><span id="productCount" class="muted"></span><button type="button" class="order-export" onclick="exportProducts()">⇩ Експорт товарів</button></div></div><input id="productSearch" type="search" placeholder="Пошук товару за назвою або категорією…" autocomplete="off"><div class="orders-toolbar" style="margin:10px 0"><select id="productAvailabilityFilter" aria-label="Фільтр наявності"><option value="all">Усі товари</option><option value="published">Опубліковані</option><option value="available">Лише в наявності</option><option value="check">Уточнюється</option><option value="unavailable">Немає в наявності</option><option value="low_margin">Низька маржа (до 15%)</option><option value="hidden">Приховані товари</option></select><div id="inventoryStats" class="order-stats"></div></div>
+<div id="bulkToolbar" class="bulk-toolbar">
+  <label class="bulk-select-visible"><input id="bulkSelectVisible" type="checkbox"><span>Вибрати показані товари</span></label>
+  <span id="bulkSelectionInfo" class="muted">Не вибрано товарів</span>
+  <div class="bulk-toolbar-actions"><button type="button" id="bulkClear" disabled>Скасувати вибір</button><button type="button" id="bulkEditOpen" class="primary" disabled>Масова зміна</button></div>
+</div>
+<div id="pr" class="product-grid"><div class="empty-card">Завантаження товарів…</div></div></section>
+<div id="bulkProductEditor" class="editor-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="bulkProductHeading">
+  <section class="editor-dialog bulk-dialog">
+    <div class="editor-head">
+      <div><div class="muted">VITRANO · КАТАЛОГ</div><h2 id="bulkProductHeading">Масова зміна товарів</h2><div id="bulkSelectedSubtitle" class="muted"></div></div>
+      <button type="button" id="bulkClose" class="editor-close" aria-label="Закрити">✕</button>
+    </div>
+    <form id="bulkProductForm" novalidate>
+      <div class="bulk-form-content">
+        <label class="editor-field">Склад, до якого застосувати зміни
+          <select id="bulkWarehouse"><option value="Склад 1">Склад 1</option><option value="Склад 2">Склад 2</option><option value="Склад 3">Склад 3</option></select>
+        </label>
+        <label class="editor-field">Що змінити?
+          <select id="bulkMode"><option value="availability">Наявність товару</option><option value="price">Ціну продажу</option></select>
+        </label>
+        <div id="bulkAvailabilityFields" class="bulk-operation-card">
+          <label class="editor-field">Новий статус
+            <select id="bulkAvailability"><option value="available">В наявності</option><option value="check">Уточнюється</option><option value="unavailable">Немає в наявності</option></select>
+          </label>
+          <p class="muted">Зміниться лише статус на вибраному складі. Інші склади залишаться без змін.</p>
+        </div>
+        <div id="bulkPriceFields" class="bulk-operation-card hidden">
+          <div class="bulk-price-grid">
+            <label class="editor-field">Тип зміни
+              <select id="bulkAdjustmentType"><option value="amount">На суму, грн</option><option value="percent">На відсоток, %</option></select>
+            </label>
+            <label class="editor-field">Дія
+              <select id="bulkDirection"><option value="increase">Збільшити</option><option value="decrease">Зменшити</option></select>
+            </label>
+          </div>
+          <label class="editor-field">Значення зміни
+            <input id="bulkValue" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="Наприклад, 10">
+          </label>
+          <p class="muted">Зміниться тільки роздрібна ціна. Собівартість, націнка та ціни інших складів не змінюються.</p>
+        </div>
+        <div class="bulk-preview">
+          <div class="row"><strong>Попередній перегляд</strong><span id="bulkPreviewCount" class="muted"></span></div>
+          <div id="bulkPreviewList" class="bulk-preview-list"></div>
+          <p id="bulkPreviewNote" class="muted">Товари без активної пропозиції на вибраному складі будуть пропущені.</p>
+        </div>
+        <div id="bulkError" class="notice hidden" role="status"></div>
+      </div>
+      <div class="editor-actions">
+        <button type="button" id="bulkCancel">Скасувати</button>
+        <button type="submit" id="bulkApply" class="primary">Застосувати зміни</button>
+      </div>
+    </form>
+  </section>
+</div>
 <section id="chat" class="card hidden"><div class="row"><div><h2>Чат із покупцями</h2><p class="muted">Відповідай покупцям прямо тут. Telegram не використовується.</p></div><button type="button" onclick="loadChatConversations()">↻ Оновити</button></div><div class="chat-admin-layout"><aside id="chatConversationList" class="chat-conversations"><div class="empty-card">Завантаження діалогів…</div></aside><div class="chat-thread"><div id="chatThreadHeader" class="chat-thread-header">Вибери діалог зі списку</div><div id="chatThreadMessages" class="chat-thread-messages"><div class="empty-card">Повідомлення покупців з’являться тут.</div></div><form id="chatReplyForm" class="chat-reply-form"><textarea id="chatReplyText" rows="2" maxlength="1200" placeholder="Напиши відповідь покупцю…" disabled required></textarea><button id="chatReplySend" class="primary" type="submit" disabled>Відправити</button></form></div></div></section>
 <section id="reviews" class="card hidden"><div class="row"><h2>Відгуки покупців</h2><button onclick="loadReviewsAdmin()">Оновити</button></div><p class="muted">Публікуйте лише доречні відгуки. Нові відгуки спочатку очікують перевірки.</p><div id="reviewAdminList" class="product-grid"><div class="empty-card">Натисніть «Відгуки», щоб завантажити.</div></div></section><section id="orders" class="card hidden"><div class="row"><h2>Замовлення</h2><div class="actions"><button id="ordersActiveMode" type="button" class="primary" onclick="showActiveOrders()">Поточні</button><button id="ordersArchiveMode" type="button" onclick="showArchiveOrders()">Архів (0)</button></div></div><div class="orders-toolbar"><div class="order-search"><input id="orderSearch" type="search" placeholder="Пошук: №, телефон, ПІБ, місто, ТТН" autocomplete="off"><span id="orderSearchCount" class="muted"></span></div><select id="orderStatusFilter" aria-label="Фільтр статусу"><option value="all">Усі статуси</option><option value="new">Нові</option><option value="checking">Перевіряються</option><option value="confirmed">Підтверджені</option><option value="sent_to_supplier">На склад</option><option value="shipped">Відправлені</option><option value="delivered">Доставлені</option><option value="cancelled">Скасовані</option><option value="returned">Повернення</option></select><div class="order-toolbar-actions"><button type="button" class="order-refresh" onclick="refreshOrders()">↻ Оновити</button><button type="button" class="order-export" onclick="exportOrders()">⇩ Експорт Excel/CSV</button></div><div id="orderStats" class="order-stats"></div></div><div class="wrap"><table><thead><tr><th>Номер / сума</th><th>Покупець</th><th>Доставка</th><th>Товари</th><th>Статус / ТТН</th><th>Зберегти</th></tr></thead><tbody id="or"></tbody></table></div></section>
 
@@ -308,7 +396,7 @@ img{max-width:100%;height:auto}
 <div id="editorError" class="notice hidden" role="status"></div>
 <div id="editorStepContent" class="editor-step-content"><section class="editor-section editor-step-pane" data-editor-step="0"><h3>Основна інформація</h3><div class="editor-grid"><label class="editor-field">Назва товару *<input id="editorName" required maxlength="180"></label><div class="editor-field editor-category-field"><span>Категорії товару * — позначте всі потрібні</span><div id="editorCategories" class="editor-categories" role="group" aria-label="Категорії товару"></div></div><label class="editor-field">Публікація<select id="editorVisible"><option value="false">Приховано</option><option value="true">Опубліковано</option></select></label><label class="editor-field editor-wide"><span><input type="checkbox" id="editorTopProduct" style="width:auto;margin-right:8px">Показувати в блоці «Топ товари»</span></label><label class="editor-field editor-wide">Опис<textarea id="editorDescription" rows="3" maxlength="3000"></textarea></label></div></section><section class="editor-section editor-step-pane" data-editor-step="1"><h3>Акція та знижка</h3><div class="editor-grid"><label class="editor-field editor-wide"><span><input type="checkbox" id="editorShowPromo" style="width:auto;margin-right:8px">Показувати в блоці «Акції та знижки»</span></label><label class="editor-field">Акційна ціна, грн<input id="editorPromoPrice" type="number" min="0" step="0.01" placeholder="Порожньо — без акції"></label><label class="editor-field">Початок акції<input id="editorPromoStart" type="datetime-local"></label><label class="editor-field">Завершення акції<input id="editorPromoEnd" type="datetime-local"></label></div><p class="editor-status">Акційна ціна діє лише в зазначений період. Залиш порожню ціну, щоб вимкнути знижку.</p></section><section class="editor-section editor-step-pane" data-editor-step="2"><h3>Фотографії</h3><div id="editorPhotoPreview" class="editor-photo-preview"></div><div class="editor-grid"><label class="editor-field editor-wide">Завантажити фото з телефону<input id="editorPhotoFile" type="file" accept="image/jpeg,image/png,image/webp,image/*"></label></div><div class="row" style="margin-top:8px"><button type="button" id="editorRemovePhoto">Видалити головне фото</button><button type="button" id="editorUndoPhoto">Скасувати зміну фото</button></div><div class="editor-status">Фото стискається перед відправленням. Нове зображення замінить попереднє лише після збереження.</div></section><section class="editor-section editor-step-pane" data-editor-step="3"><h3>Склади товару</h3><div class="editor-grid"><label class="editor-field"><span><input type="checkbox" id="editorWarehouse1" style="width:auto;margin-right:8px">Склад 1</span></label><label class="editor-field"><span><input type="checkbox" id="editorWarehouse2" style="width:auto;margin-right:8px">Склад 2</span></label><label class="editor-field"><span><input type="checkbox" id="editorWarehouse3" style="width:auto;margin-right:8px">Склад 3</span></label></div><div class="editor-status">Оберіть потрібні склади. На наступному кроці відкрийте склад, щоб змінити його ціну, собівартість і наявність.</div></section><section class="editor-section editor-step-pane" data-editor-step="4"><h3>Ціни та наявність</h3><div id="editorOffers"></div><div class="editor-status">Зміни застосовуються окремо до кожного складу.</div></section></div><div class="editor-actions"><button type="button" id="editorCancel">Скасувати</button><button type="button" class="primary" id="editorSave">Далі</button></div></form></section></div>
 <script>
-const API='/api';let key=sessionStorage.getItem('vitrano_admin_api_token')||'',products=[],orders=[],archiveOrders=[],ordersView='active',archivedOrderCount=0,suppliers=[],productSearch='',orderSearch='',orderStatusFilter='all',productAvailabilityFilter='all';const $=s=>document.querySelector(s),esc=v=>String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),money=v=>new Intl.NumberFormat('uk-UA',{style:'currency',currency:'UAH',maximumFractionDigits:2}).format(Number(v)||0);
+const API='/api';let key=sessionStorage.getItem('vitrano_admin_api_token')||'',selectedProductIds=new Set(),products=[],orders=[],archiveOrders=[],ordersView='active',archivedOrderCount=0,suppliers=[],productSearch='',orderSearch='',orderStatusFilter='all',productAvailabilityFilter='all';const $=s=>document.querySelector(s),esc=v=>String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),money=v=>new Intl.NumberFormat('uk-UA',{style:'currency',currency:'UAH',maximumFractionDigits:2}).format(Number(v)||0);
 function notice(t){$('#msg').textContent=t;$('#msg').classList.remove('hidden')}
 function showAdminAuth(message='Потрібна авторизація адміністратора.'){const box=$('#adminAuth');if(box){box.hidden=false;const input=$('#adminTokenInput');if(input)input.focus()}notice(message)}
 function hideAdminAuth(){const box=$('#adminAuth');if(box)box.hidden=true}
@@ -345,11 +433,150 @@ const offerLines=visibleOffers.map((o,i)=>{
   const statusClass=o.availability==='available'?'is-available':o.availability==='unavailable'?'is-unavailable':'is-check';
   return '<span class="product-offer-price"><b>'+esc(warehouse)+'</b><strong>'+money(o.retail_price)+'</strong><small class="product-offer-stock '+statusClass+'">'+availability+'</small></span>';
 }).join('');
-return '<article class="product-row-card"><div class="product-row-thumb">'+(img?'<img src="'+esc(img)+'" alt="'+esc(p.name)+'">' :'<span class="product-no-photo">Фото не додано</span>')+'</div><div class="product-row-info"><div class="product-row-title">'+esc(p.name)+'</div><div class="product-row-category">'+esc(/^Siga UA/i.test(p.category||'')?'Без категорії':(p.category||'Інше'))+'</div><div class="product-row-prices">'+priceLabel+(offerLines?'<br>'+offerLines:'')+'</div><div class="product-row-badges"><span class="product-badge '+(stock==='available'?'good':'')+'">'+stockLabel+'</span><span class="product-badge '+(p.is_visible?'good':'neutral')+'">'+(p.is_visible?'Опубліковано':'Приховано')+'</span></div></div><div class="product-row-actions"><button type="button" class="primary" onclick="editProduct(\''+p.id+'\')">Відкрити картку</button><button type="button" onclick="toggleProductVisibility(\''+p.id+'\')">'+(p.is_visible?'Приховати':'Опублікувати')+'</button><button type="button" class="delete" onclick="deleteProduct(\''+p.id+'\',\''+esc(p.name).replace(/'/g,'&#39;')+'\')">Видалити</button></div></article></article></article>'
+return '<article class="product-row-card"><div class="product-row-thumb"><label class="bulk-product-check" title="Вибрати товар"><input type="checkbox" data-bulk-product="'+p.id+'" '+(selectedProductIds.has(p.id)?'checked':'')+'><span></span></label>'+(img?'<img src="'+esc(img)+'" alt="'+esc(p.name)+'">' :'<span class="product-no-photo">Фото не додано</span>')+'</div><div class="product-row-info"><div class="product-row-title">'+esc(p.name)+'</div><div class="product-row-category">'+esc(/^Siga UA/i.test(p.category||'')?'Без категорії':(p.category||'Інше'))+'</div><div class="product-row-prices">'+priceLabel+(offerLines?'<br>'+offerLines:'')+'</div><div class="product-row-badges"><span class="product-badge '+(stock==='available'?'good':'')+'">'+stockLabel+'</span><span class="product-badge '+(p.is_visible?'good':'neutral')+'">'+(p.is_visible?'Опубліковано':'Приховано')+'</span></div></div><div class="product-row-actions"><button type="button" class="primary" onclick="editProduct(\''+p.id+'\')">Відкрити картку</button><button type="button" onclick="toggleProductVisibility(\''+p.id+'\')">'+(p.is_visible?'Приховати':'Опублікувати')+'</button><button type="button" class="delete" onclick="deleteProduct(\''+p.id+'\',\''+esc(p.name).replace(/'/g,'&#39;')+'\')">Видалити</button></div></article></article></article>'
 }).join('')||'<div class="empty-card">За цим фільтром товарів немає.</div>';
+
+updateBulkSelectionUi();
 }
 
-
+function updateBulkSelectionUi(){
+  const visibleIds=Array.from(document.querySelectorAll('#pr [data-bulk-product]')).map(el=>el.dataset.bulkProduct);
+  const selectedVisible=visibleIds.filter(id=>selectedProductIds.has(id)).length;
+  const info=$('#bulkSelectionInfo');
+  if(info)info.textContent=selectedProductIds.size?('Вибрано товарів: '+selectedProductIds.size):'Не вибрано товарів';
+  const edit=$('#bulkEditOpen'),clear=$('#bulkClear'),select=$('#bulkSelectVisible');
+  if(edit)edit.disabled=selectedProductIds.size===0;
+  if(clear)clear.disabled=selectedProductIds.size===0;
+  if(select){select.disabled=visibleIds.length===0;select.checked=visibleIds.length>0&&selectedVisible===visibleIds.length;select.indeterminate=selectedVisible>0&&selectedVisible<visibleIds.length}
+}
+function closeBulkEditor(){
+  $('#bulkProductEditor').classList.add('hidden');
+  $('#bulkError').classList.add('hidden');
+}
+function bulkSelectedProducts(){
+  return products.filter(product=>selectedProductIds.has(product.id));
+}
+function bulkStatusLabel(status){
+  return status==='available'?'В наявності':status==='unavailable'?'Немає в наявності':'Уточнюється';
+}
+function bulkCurrentOffer(product,warehouse){
+  return (product.offers||[]).find(offer=>offer.supplier_name===warehouse&&offer.is_active!==false);
+}
+function bulkNewPrice(oldPrice){
+  const value=Number($('#bulkValue').value);
+  const type=$('#bulkAdjustmentType').value;
+  const direction=$('#bulkDirection').value;
+  if(!Number.isFinite(value)||value<=0)return null;
+  const delta=type==='percent'?oldPrice*value/100:value;
+  const result=direction==='increase'?oldPrice+delta:oldPrice-delta;
+  return Math.round((result+Number.EPSILON)*100)/100;
+}
+function renderBulkPreview(){
+  const selected=bulkSelectedProducts(),warehouse=$('#bulkWarehouse').value,mode=$('#bulkMode').value;
+  const preview=$('#bulkPreviewList');
+  const available=selected.map(product=>({product,offer:bulkCurrentOffer(product,warehouse)}));
+  const applicable=available.filter(item=>item.offer);
+  $('#bulkPreviewCount').textContent=applicable.length+' буде змінено · '+(selected.length-applicable.length)+' буде пропущено';
+  const rows=available.slice(0,12).map(({product,offer})=>{
+    if(!offer)return '<div class="bulk-preview-row skipped"><span>'+esc(product.name)+'</span><small>Немає активної пропозиції</small></div>';
+    if(mode==='availability')return '<div class="bulk-preview-row"><span>'+esc(product.name)+'</span><small>'+bulkStatusLabel(offer.availability)+' → '+bulkStatusLabel($('#bulkAvailability').value)+'</small></div>';
+    const oldPrice=Number(offer.retail_price),newPrice=bulkNewPrice(oldPrice);
+    return '<div class="bulk-preview-row '+(newPrice===null||newPrice<=0?'invalid':'')+'"><span>'+esc(product.name)+'</span><small>'+money(oldPrice)+' → '+(newPrice===null?'Вкажіть значення':newPrice<=0?'Недопустима ціна':money(newPrice))+'</small></div>';
+  });
+  preview.innerHTML=rows.join('')||(selected.length?'Немає вибраних товарів':'Виберіть товари в каталозі');
+  if(selected.length>12)preview.innerHTML+='<div class="muted">І ще '+(selected.length-12)+' товарів у вибірці…</div>';
+  $('#bulkPreviewNote').textContent=mode==='availability'
+    ?'Зміниться лише наявність на '+warehouse+'. Інші склади та ціни не змінюються.'
+    :'Зміниться лише роздрібна ціна на '+warehouse+'. Собівартість, націнка та інші склади залишаються без змін.';
+  const invalid=mode==='price'&&applicable.some(item=>{const n=bulkNewPrice(Number(item.offer.retail_price));return n===null||n<=0});
+  $('#bulkApply').disabled=selected.length===0||applicable.length===0||invalid;
+  $('#bulkError').classList.add('hidden');
+}
+function openBulkEditor(){
+  if(!selectedProductIds.size)return;
+  $('#bulkSelectedSubtitle').textContent='Вибрано товарів: '+selectedProductIds.size+'.';
+  $('#bulkWarehouse').value='Склад 1';
+  $('#bulkMode').value='availability';
+  $('#bulkAvailability').value='available';
+  $('#bulkAdjustmentType').value='amount';
+  $('#bulkDirection').value='increase';
+  $('#bulkValue').value='';
+  $('#bulkAvailabilityFields').classList.remove('hidden');
+  $('#bulkPriceFields').classList.add('hidden');
+  $('#bulkError').classList.add('hidden');
+  $('#bulkProductEditor').classList.remove('hidden');
+  renderBulkPreview();
+}
+$('#bulkEditOpen').onclick=openBulkEditor;
+$('#bulkClear').onclick=()=>{selectedProductIds.clear();renderProducts()};
+$('#bulkSelectVisible').onchange=e=>{
+  document.querySelectorAll('#pr [data-bulk-product]').forEach(input=>{
+    if(e.target.checked)selectedProductIds.add(input.dataset.bulkProduct);
+    else selectedProductIds.delete(input.dataset.bulkProduct);
+  });
+  renderProducts();
+};
+$('#pr').addEventListener('change',e=>{
+  const input=e.target.closest('[data-bulk-product]');
+  if(!input)return;
+  if(input.checked)selectedProductIds.add(input.dataset.bulkProduct);
+  else selectedProductIds.delete(input.dataset.bulkProduct);
+  updateBulkSelectionUi();
+});
+['bulkWarehouse','bulkMode','bulkAvailability','bulkAdjustmentType','bulkDirection','bulkValue'].forEach(id=>{
+  const input=$('#'+id);
+  input.addEventListener('input',()=>{
+    if(id==='bulkMode'){
+      $('#bulkAvailabilityFields').classList.toggle('hidden',input.value!=='availability');
+      $('#bulkPriceFields').classList.toggle('hidden',input.value!=='price');
+    }
+    renderBulkPreview();
+  });
+  input.addEventListener('change',()=>{
+    if(id==='bulkMode'){
+      $('#bulkAvailabilityFields').classList.toggle('hidden',input.value!=='availability');
+      $('#bulkPriceFields').classList.toggle('hidden',input.value!=='price');
+    }
+    renderBulkPreview();
+  });
+});
+$('#bulkClose').onclick=closeBulkEditor;
+$('#bulkCancel').onclick=closeBulkEditor;
+$('#bulkProductEditor').addEventListener('click',e=>{if(e.target===$('#bulkProductEditor'))closeBulkEditor()});
+$('#bulkProductForm').onsubmit=async e=>{
+  e.preventDefault();
+  const selected=bulkSelectedProducts(),warehouse=$('#bulkWarehouse').value,mode=$('#bulkMode').value;
+  if(!selected.length){$('#bulkError').textContent='Спочатку виберіть товари в каталозі.';$('#bulkError').classList.remove('hidden');return}
+  const matching=selected.filter(product=>bulkCurrentOffer(product,warehouse));
+  if(!matching.length){$('#bulkError').textContent='На вибраному складі немає активних пропозицій для цих товарів.';$('#bulkError').classList.remove('hidden');return}
+  const details=mode==='availability'
+    ?'встановити статус «'+bulkStatusLabel($('#bulkAvailability').value)+'»'
+    :'змінити роздрібну ціну: '+($('#bulkDirection').value==='increase'?'збільшити':'зменшити')+' на '+$('#bulkValue').value+($('#bulkAdjustmentType').value==='percent'?'%':' грн');
+  if(mode==='price'){
+    const value=Number($('#bulkValue').value);
+    if(!Number.isFinite(value)||value<=0){$('#bulkError').textContent='Вкажіть значення зміни ціни більше нуля.';$('#bulkError').classList.remove('hidden');return}
+    const invalid=matching.find(product=>{const offer=bulkCurrentOffer(product,warehouse),next=bulkNewPrice(Number(offer.retail_price));return next===null||next<=0});
+    if(invalid){$('#bulkError').textContent='Для товару «'+invalid.name+'» нова ціна буде нульовою або від’ємною. Зміни не застосовано.';$('#bulkError').classList.remove('hidden');return}
+  }
+  const skipped=selected.length-matching.length;
+  const confirmation='Застосувати масову зміну до '+matching.length+' товарів на '+warehouse+'?\n\nДія: '+details+'.'+(skipped?'\n\n'+skipped+' товарів без активної пропозиції на цьому складі буде пропущено.':'')+'\n\nІнші склади та собівартість не змінюються.';
+  if(!confirm(confirmation))return;
+  const button=$('#bulkApply');button.disabled=true;button.textContent='Застосовую…';
+  try{
+    const payload={product_ids:selected.map(product=>product.id),warehouse,mode};
+    if(mode==='availability')payload.availability=$('#bulkAvailability').value;
+    else {payload.adjustment_type=$('#bulkAdjustmentType').value;payload.direction=$('#bulkDirection').value;payload.value=Number($('#bulkValue').value)}
+    const result=await api('/admin/products/bulk',{method:'POST',body:JSON.stringify(payload)});
+    closeBulkEditor();selectedProductIds.clear();await load();
+    notice(result.message+' Оновлено: '+result.updated_count+'. Пропущено: '+result.skipped_count+'.');
+  }catch(error){
+    $('#bulkError').textContent='Не вдалося застосувати зміни: '+error.message;
+    $('#bulkError').classList.remove('hidden');
+  }finally{
+    button.disabled=false;button.textContent='Застосувати зміни';
+  }
+};
+window.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#bulkProductEditor').classList.contains('hidden'))closeBulkEditor()});
 let editorProduct=null,editorOriginal='',editorPhotoData=null,editorPhotoRemoved=false,editorPhotoOriginal=null,editorBusy=false;
 const editorStepNames=['Основне','Акція','Фото','Склади','Ціни'];let editorStep=0;
 function setEditorStep(step,scroll=true){if(editorBusy)return;editorStep=Math.max(0,Math.min(4,Number(step)||0));document.querySelectorAll('#productEditorForm [data-editor-step]').forEach(section=>{section.hidden=Number(section.dataset.editorStep)!==editorStep});document.querySelectorAll('[data-editor-step-button]').forEach(button=>{const active=Number(button.dataset.editorStepButton)===editorStep;button.classList.toggle('active',active);if(active)button.setAttribute('aria-current','step');else button.removeAttribute('aria-current')});$('#editorStepLabel').textContent=editorStepNames[editorStep];$('#editorStepCount').textContent='Крок '+(editorStep+1)+' із 5';$('#editorProgressBar').style.width=((editorStep+1)/5*100)+'%';$('#editorCancel').textContent=editorStep===0?'Скасувати':'Назад';$('#editorSave').textContent=editorStep===4?'Зберегти зміни':'Далі';const activeButton=document.querySelector('[data-editor-step-button="'+editorStep+'"]');if(activeButton)activeButton.scrollIntoView({block:'nearest',inline:'nearest'});if(scroll)$('#editorStepContent').scrollTo({top:0,behavior:'smooth'});}
