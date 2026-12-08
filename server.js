@@ -592,6 +592,7 @@ async function handleRequest(req, res) {
           from orders o
           where regexp_replace(coalesce(o.customer_phone,''),'\\D','','g')=regexp_replace($1,'\\D','','g')
             and o.supplier_id=$2
+            and o.archived_at is null
             and o.created_at > now()-interval '24 hours'
             and lower(trim(coalesce(o.status,''))) not in ('cancelled','returned','скасовано','повернення','відмінено')
             and (select coalesce(jsonb_agg(jsonb_build_object('offer_id',i.offer_id::text,'quantity',i.quantity) order by i.offer_id::text),'[]'::jsonb)
@@ -775,7 +776,7 @@ async function handleRequest(req, res) {
       if (req.method === 'GET' && url.pathname === '/api/admin/overview') {
         const [p,o,s,fin] = await Promise.all([
           pool.query('select count(*)::int as count from products'),
-          pool.query('select count(*)::int as count from orders'),
+          pool.query('select count(*) filter(where archived_at is null)::int as count, count(*) filter(where archived_at is not null)::int as archived_count from orders'),
           pool.query('select count(*)::int as count from suppliers where is_active=true'),
           pool.query(`select
             coalesce(sum(i.unit_price*i.quantity),0)::numeric(12,2) as gross_sales,
@@ -783,10 +784,11 @@ async function handleRequest(req, res) {
             coalesce(sum((i.unit_price-coalesce(i.supplier_cost_snapshot,0))*i.quantity),0)::numeric(12,2) as estimated_profit,
             count(distinct o.id) filter(where exists(select 1 from order_items ix where ix.order_id=o.id and ix.supplier_cost_snapshot is null))::int as orders_missing_cost
           from orders o join order_items i on i.order_id=o.id
-          where lower(trim(o.status)) not in ('cancelled','returned','скасовано','повернення','відмінено')`)
+          where o.archived_at is null
+            and lower(trim(o.status)) not in ('cancelled','returned','скасовано','повернення','відмінено')`)
         ]);
         const f=fin.rows[0];
-        return json(res,200,{products:p.rows[0].count,orders:o.rows[0].count,suppliers:s.rows[0].count,
+        return json(res,200,{products:p.rows[0].count,orders:o.rows[0].count,archived_orders:o.rows[0].archived_count,suppliers:s.rows[0].count,
           revenue:f.estimated_profit,profit:f.orders_missing_cost===0?f.estimated_profit:null,
           estimated_profit:f.estimated_profit,gross_sales:f.gross_sales,recorded_cost:f.recorded_cost,
           orders_missing_cost:f.orders_missing_cost,
@@ -813,8 +815,12 @@ async function handleRequest(req, res) {
           from products p left join supplier_offers o on o.product_id=p.id left join suppliers s on s.id=o.supplier_id group by p.id order by p.created_at desc`);
         return json(res,200,{products:rows});
       }
+      if (req.method === 'GET' && url.pathname === '/api/admin/orders/archive') {
+        const {rows}=await pool.query(`select o.*,s.name as supplier_name,coalesce((select json_agg(json_build_object('name',i.product_name_snapshot,'quantity',i.quantity,'unit_price',i.unit_price,'line_total',i.line_total)) from order_items i where i.order_id=o.id),'[]'::json) as items from orders o left join suppliers s on s.id=o.supplier_id where o.archived_at is not null order by o.created_at desc limit 1000`);
+        return json(res,200,{orders:rows,count:rows.length});
+      }
       if (req.method === 'GET' && url.pathname === '/api/admin/orders') {
-        const {rows}=await pool.query(`select o.*,s.name as supplier_name,coalesce((select json_agg(json_build_object('name',i.product_name_snapshot,'quantity',i.quantity,'unit_price',i.unit_price,'line_total',i.line_total)) from order_items i where i.order_id=o.id),'[]'::json) as items from orders o left join suppliers s on s.id=o.supplier_id order by o.created_at desc limit 300`);
+        const {rows}=await pool.query(`select o.*,s.name as supplier_name,coalesce((select json_agg(json_build_object('name',i.product_name_snapshot,'quantity',i.quantity,'unit_price',i.unit_price,'line_total',i.line_total)) from order_items i where i.order_id=o.id),'[]'::json) as items from orders o left join suppliers s on s.id=o.supplier_id where o.archived_at is null order by o.created_at desc limit 300`);
         return json(res,200,{orders:rows});
       }
       if (req.method === 'POST' && url.pathname === '/api/admin/suppliers/visibility') {
@@ -953,6 +959,7 @@ async function handleRequest(req, res) {
             select o.id,o.created_at,o.status,i.unit_price,i.supplier_cost_snapshot,i.quantity,
               (lower(trim(o.status)) not in ('cancelled','returned','скасовано','повернення','відмінено')) as included
             from orders o join order_items i on i.order_id=o.id
+            where o.archived_at is null
           ), periods as (
             select 'today'::text as period, (now() at time zone 'Europe/Kyiv')::date as from_date
             union all select 'week', date_trunc('week',now() at time zone 'Europe/Kyiv')::date
