@@ -166,7 +166,7 @@ td button{white-space:nowrap}
 .product-start-price{font-size:14px;color:#176f4c;display:block;margin-bottom:5px}
 .product-offers{display:grid;gap:3px}
 .product-offer-price{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:12px;color:#60738d}
-.product-offer-price strong{color:#203653;font-size:12px;white-space:nowrap}
+.product-offer-price strong{color:#203653;font-size:12px;white-space:nowrap}.product-offer-stock{font-size:10px;font-weight:800;white-space:nowrap}.product-offer-stock.is-available{color:#16824b}.product-offer-stock.is-unavailable{color:#bf3434}.product-offer-stock.is-check{color:#a66b00}
 .product-row-badges{margin-top:7px}
 .product-row-actions{grid-template-columns:1fr;gap:6px}
 .product-row-actions button{min-height:38px;padding:7px;font-size:12px}
@@ -256,8 +256,15 @@ const warehouseOffers=[1,2,3].map(n=>offers.find(o=>o.supplier_name==='Скла�
 const visibleOffers=warehouseOffers.length?warehouseOffers:offers.slice(0,2);
 const prices=visibleOffers.map(o=>Number(o.retail_price)).filter(n=>Number.isFinite(n)&&n>0);
 const priceLabel=prices.length?'від '+money(Math.min(...prices)):'Ціна не задана';
-const stock=offerStatus(p),stockLabel=stock==='available'?'В наявності':stock==='check'?'Уточнюється':'Немає в наявності';
-const offerLines=visibleOffers.map((o,i)=>'<span class="product-offer-price"><b>'+esc(/^Склад [123]$/.test(o.supplier_name||'')?o.supplier_name:'Склад '+(i+1))+'</b><strong>'+money(o.retail_price)+'</strong></span>').join('');
+const stock=offerStatus(p),activeWarehouseOffers=visibleOffers.filter(o=>o.is_active!==false);
+const allWarehousesAvailable=activeWarehouseOffers.length>0&&activeWarehouseOffers.every(o=>o.availability==='available');
+const stockLabel=stock==='available'?(allWarehousesAvailable?'В наявності на всіх складах':'Є наявність на окремих складах'):stock==='check'?'Наявність уточнюється':'Немає в наявності';
+const offerLines=visibleOffers.map((o,i)=>{
+  const warehouse=/^Склад [123]$/.test(o.supplier_name||'')?o.supplier_name:'Склад '+(i+1);
+  const availability=o.availability==='available'?'В наявності':o.availability==='unavailable'?'Немає в наявності':'Уточнюється';
+  const statusClass=o.availability==='available'?'is-available':o.availability==='unavailable'?'is-unavailable':'is-check';
+  return '<span class="product-offer-price"><b>'+esc(warehouse)+'</b><strong>'+money(o.retail_price)+'</strong><small class="product-offer-stock '+statusClass+'">'+availability+'</small></span>';
+}).join('');
 return '<article class="product-row-card"><div class="product-row-thumb">'+(img?'<img src="'+esc(img)+'" alt="'+esc(p.name)+'">' :'<span class="product-no-photo">Фото не додано</span>')+'</div><div class="product-row-info"><div class="product-row-title">'+esc(p.name)+'</div><div class="product-row-category">'+esc(/^Siga UA/i.test(p.category||'')?'Без категорії':(p.category||'Інше'))+'</div><div class="product-row-prices">'+priceLabel+(offerLines?'<br>'+offerLines:'')+'</div><div class="product-row-badges"><span class="product-badge '+(stock==='available'?'good':'')+'">'+stockLabel+'</span><span class="product-badge '+(p.is_visible?'good':'neutral')+'">'+(p.is_visible?'Опубліковано':'Приховано')+'</span></div></div><div class="product-row-actions"><button type="button" class="primary" onclick="editProduct(\''+p.id+'\')">Відкрити картку</button><button type="button" onclick="toggleProductVisibility(\''+p.id+'\')">'+(p.is_visible?'Приховати':'Опублікувати')+'</button><button type="button" class="delete" onclick="deleteProduct(\''+p.id+'\',\''+esc(p.name).replace(/'/g,'&#39;')+'\')">Видалити</button></div></article></article></article>'
 }).join('')||'<div class="empty-card">За цим фільтром товарів немає.</div>';
 }
