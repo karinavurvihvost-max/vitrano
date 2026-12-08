@@ -1,31 +1,46 @@
 import pg from 'pg';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomBytes, createHash, scryptSync, timingSafeEqual } from 'node:crypto';
 
 const { Pool } = pg;
 const DATABASE_URL = process.env.DATABASE_URL || '';
-let ALLOWED_ORIGIN = process.env.ALLOWED_ORIGIN || 'https://vitrano-storefront.pages.dev';
-let ALLOWED_ORIGINS = new Set([ALLOWED_ORIGIN, 'https://vitrano-storefront.onrender.com', 'https://front.onrender.com']);
-let OPEN_ADMIN_ACCESS = process.env.OPEN_ADMIN_ACCESS === 'true';
-let pool = DATABASE_URL ? new Pool({
+const requestDatabase = new AsyncLocalStorage();
+const localPool = DATABASE_URL ? new Pool({
   connectionString: DATABASE_URL,
   ssl: DATABASE_URL.includes('neon.tech') ? { rejectUnauthorized: false } : undefined,
   max: 5,
   idleTimeoutMillis: 30000,
   connectionTimeoutMillis: 8000
 }) : null;
+
+// Each Cloudflare request supplies its own pg.Client. Hyperdrive pools the
+// underlying database connections; Render keeps using the regular pg.Pool.
+const pool = {
+  query(...args) {
+    const databaseClient = requestDatabase.getStore() || localPool;
+    if (!databaseClient) throw Object.assign(new Error('Database not configured'), { status: 503 });
+    return databaseClient.query(...args);
+  },
+  async connect() {
+    const requestClient = requestDatabase.getStore();
+    if (requestClient) {
+      return {
+        query: requestClient.query.bind(requestClient),
+        release() {}
+      };
+    }
+    if (!localPool) throw Object.assign(new Error('Database not configured'), { status: 503 });
+    return localPool.connect();
+  }
+};
+const hasDatabase = () => Boolean(requestDatabase.getStore() || localPool);
+
+let ALLOWED_ORIGIN = process.env.ALLOWED_ORIGIN || 'https://vitrano-storefront.pages.dev';
+let ALLOWED_ORIGINS = new Set([ALLOWED_ORIGIN, 'https://vitrano-storefront.onrender.com', 'https://front.onrender.com']);
+let OPEN_ADMIN_ACCESS = process.env.OPEN_ADMIN_ACCESS === 'true';
 let ADMIN_API_TOKEN = process.env.ADMIN_API_TOKEN || '';
 
 export function configureRuntime(config = {}) {
-  const connectionString = typeof config.databaseUrl === 'string' ? config.databaseUrl.trim() : '';
-  if (!pool && connectionString) {
-    pool = new Pool({
-      connectionString,
-      ssl: connectionString.includes('neon.tech') ? { rejectUnauthorized: false } : undefined,
-      max: 5,
-      idleTimeoutMillis: 30000,
-      connectionTimeoutMillis: 8000
-    });
-  }
   if (typeof config.allowedOrigin === 'string' && config.allowedOrigin.startsWith('https://')) {
     ALLOWED_ORIGIN = config.allowedOrigin;
     ALLOWED_ORIGINS = new Set([ALLOWED_ORIGIN, 'https://vitrano-storefront.onrender.com', 'https://front.onrender.com']);
@@ -65,7 +80,7 @@ async function readBody(req) {
 const clean = v => typeof v === 'string' ? v.trim() : '';
 const safeString = (v, max = 160) => clean(v).slice(0, max);
 const validPhone = v => /^[+\d()\s-]{9,20}$/.test(v);
-const requireDb = () => { if (!pool) { const e = new Error('Database not configured'); e.status = 503; throw e; } };
+const requireDb = () => { if (!hasDatabase()) { const e = new Error('Database not configured'); e.status = 503; throw e; } };
 let productCategoriesReady = false;
 async function ensureProductCategories() {
   requireDb();
@@ -270,7 +285,14 @@ async function customerFromRequest(req) {
   return rows[0] || null;
 }
 
-export async function handle(req, res) {
+export async function handle(req, res, requestClient = null) {
+  if (requestClient) {
+    return requestDatabase.run(requestClient, () => handleRequest(req, res));
+  }
+  return handleRequest(req, res);
+}
+
+async function handleRequest(req, res) {
   const origin = req.headers.origin;
   if (origin && !ALLOWED_ORIGINS.has(origin)) return json(res, 403, { error: 'Origin is not allowed' });
   const corsOrigin = origin && ALLOWED_ORIGINS.has(origin) ? origin : ALLOWED_ORIGIN;
@@ -281,7 +303,7 @@ export async function handle(req, res) {
   }
   const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
   try {
-    if (pool && ['/api/admin/suppliers','/api/admin/suppliers/visibility','/api/admin/suppliers/create','/api/admin/suppliers/offers','/api/warehouses'].includes(url.pathname)) await ensureWarehouseSchema();
+    if (hasDatabase() && ['/api/admin/suppliers','/api/admin/suppliers/visibility','/api/admin/suppliers/create','/api/admin/suppliers/offers','/api/warehouses'].includes(url.pathname)) await ensureWarehouseSchema();
 
     // VITRANO customer support chat — replies are handled only in the admin panel
     if (req.method === 'POST' && url.pathname === '/api/chat/messages') {
@@ -312,7 +334,7 @@ export async function handle(req, res) {
     }
     if (req.method === 'GET' && url.pathname === '/api/health') {
       let databaseConnected = false;
-      if (pool) { try { await pool.query('select 1'); databaseConnected = true; } catch {} }
+      if (hasDatabase()) { try { await pool.query('select 1'); databaseConnected = true; } catch (error) { console.error('Database health check failed:', error.message); } }
       return json(res, 200, { ok: true, service: 'vitrano-api', databaseConfigured: Boolean(pool), databaseConnected });
     }
     if (req.method === 'GET' && url.pathname === '/api/storefront-settings') {
