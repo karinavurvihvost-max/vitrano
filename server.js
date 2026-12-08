@@ -887,7 +887,7 @@ async function handleRequest(req, res) {
           return json(res,201,{id:p.rows[0].id,message:'Товар створено.'});
         } catch(e){await client.query('ROLLBACK').catch(()=>{});throw e;} finally{client.release();}
       }
-      const productFullMatch=url.pathname.match(/^\\/api\\/admin\\/products\\/([0-9a-f-]{36})\\/full$/i);
+      const productFullMatch=url.pathname.match(new RegExp('^/api/admin/products/([0-9a-f-]{36})/full$','i'));
       if(req.method==='PATCH'&&productFullMatch){
         const b=await readBody(req),id=productFullMatch[1];
         const name=safeString(b.name,180),description=safeString(b.description,3000);
