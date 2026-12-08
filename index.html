@@ -785,6 +785,63 @@ img[loading="lazy"]{content-visibility:auto;}
 #warehouses .warehouse-card.warehouse-one .warehouse-art{background:rgba(255,255,255,.16)!important;border-color:rgba(255,255,255,.32)!important}
 #warehouses .selected-warehouse-indicator{margin:10px 2px 0;padding:10px 13px;border:1px solid #bdd8fa;border-radius:13px;background:#eaf4ff;color:#1455a0;font-size:13px;font-weight:800}
 @media(max-width:420px){#warehouses .selected-warehouse-indicator{font-size:11px;padding:9px 10px}}
+</style><style id="vitrano-warehouse-bright-colors">
+/* Brighter, high-saturation warehouse colors */
+#warehouses .warehouse-cards>button#warehousecard1,
+#warehouses .warehouse-cards>button#warehousecard1.active{
+  color:#fff!important;
+  background:#0878ff!important;
+  background-image:linear-gradient(135deg,#35b5ff 0%,#0787ff 44%,#064fe0 100%)!important;
+  border:2px solid rgba(205,239,255,.98)!important;
+  box-shadow:0 10px 28px rgba(0,115,255,.32),inset 0 1px 0 rgba(255,255,255,.62)!important;
+}
+#warehouses .warehouse-cards>button#warehousecard2,
+#warehouses .warehouse-cards>button#warehousecard2.active{
+  color:#fff!important;
+  background:#00bd62!important;
+  background-image:linear-gradient(135deg,#32f38a 0%,#08d36b 45%,#00a64f 100%)!important;
+  border:2px solid rgba(205,255,225,.98)!important;
+  box-shadow:0 10px 28px rgba(0,190,93,.3),inset 0 1px 0 rgba(255,255,255,.65)!important;
+}
+#warehouses .warehouse-cards>button#warehousecard1 .warehouse-main,
+#warehouses .warehouse-cards>button#warehousecard1 .warehouse-main b,
+#warehouses .warehouse-cards>button#warehousecard1 .warehouse-main small,
+#warehouses .warehouse-cards>button#warehousecard1 .warehouse-tags,
+#warehouses .warehouse-cards>button#warehousecard1 .warehouse-tags i,
+#warehouses .warehouse-cards>button#warehousecard1 .warehouse-tags em,
+#warehouses .warehouse-cards>button#warehousecard2 .warehouse-main,
+#warehouses .warehouse-cards>button#warehousecard2 .warehouse-main b,
+#warehouses .warehouse-cards>button#warehousecard2 .warehouse-main small,
+#warehouses .warehouse-cards>button#warehousecard2 .warehouse-tags,
+#warehouses .warehouse-cards>button#warehousecard2 .warehouse-tags i,
+#warehouses .warehouse-cards>button#warehousecard2 .warehouse-tags em{color:#fff!important;opacity:1!important}
+#warehouses .warehouse-cards>button#warehousecard1 .warehouse-tags i,
+#warehouses .warehouse-cards>button#warehousecard2 .warehouse-tags i,
+#warehouses .warehouse-cards>button#warehousecard1 .warehouse-art,
+#warehouses .warehouse-cards>button#warehousecard2 .warehouse-art{background:rgba(255,255,255,.19)!important;border:1px solid rgba(255,255,255,.42)!important}
+#warehouses .warehouse-cards>button#warehousecard1 .warehouse-arrow{background:#fff!important;color:#0756d9!important}
+#warehouses .warehouse-cards>button#warehousecard2 .warehouse-arrow{background:#fff!important;color:#008b49!important}
+#warehouses .warehouse-cards>button#warehousecard1.active{
+  outline:4px solid rgba(0,126,255,.24)!important;
+  box-shadow:0 0 0 5px rgba(0,133,255,.17),0 14px 34px rgba(0,91,255,.38),inset 0 1px 0 rgba(255,255,255,.68)!important;
+}
+#warehouses .warehouse-cards>button#warehousecard2.active{
+  outline:4px solid rgba(0,201,98,.22)!important;
+  box-shadow:0 0 0 5px rgba(0,213,105,.18),0 14px 34px rgba(0,160,75,.36),inset 0 1px 0 rgba(255,255,255,.68)!important;
+}
+#warehouses #warehousecard1 .warehouse-selected-badge{color:#0756d9!important}
+#warehouses #warehousecard2 .warehouse-selected-badge{color:#008b49!important}
+#detailcontent .warehouse-compare-row .supplier-option[data-warehouse="1"].selected{
+  border:2px solid #0878ff!important;
+  background:linear-gradient(155deg,#e9f6ff,#d9ecff)!important;
+  box-shadow:0 4px 15px rgba(0,119,255,.2)!important;
+}
+#detailcontent .warehouse-compare-row .supplier-option[data-warehouse="2"].selected{
+  border:2px solid #00b85e!important;
+  background:linear-gradient(155deg,#eafff2,#d9fbe7)!important;
+  box-shadow:0 4px 15px rgba(0,184,94,.2)!important;
+}
+#detailcontent .warehouse-compare-row .supplier-option[data-warehouse="2"].selected .supplier-option-info b{color:#008b49!important}
 </style></head><body>
 <div class="app"><header class="topbar"><div class="brand"><span class="brandmark">V</span> VITRANO</div><div class="top-actions"><button class="ghost" id="header-chat-button" type="button" onclick="document.getElementById(&quot;vitrano-chat-launch&quot;).click()">💬 Менеджер</button><div class="install-actions"><button class="ios-install" id="installapp" hidden onclick="installVitrano()"><span class="ios-install-icon" aria-hidden="true"><svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="21" fill="none" stroke="white" stroke-width="2.8"/><path d="M11 26h7l7-11m-7 11-6 10m16-22 10 22m-10-22 7 11h6M18 26h12" fill="none" stroke="white" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="ios-install-copy"><b>Встановити</b><small>Додаток VITRANO</small></span><span class="ios-install-cloud" aria-hidden="true"><svg viewBox="0 0 48 48"><path d="M14 31h-2a8 8 0 0 1 1-16 12 12 0 0 1 23 4 7 7 0 0 1 1 14h-7M24 24v17m-7-7 7 7 7-7" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="ios-install-chevron" aria-hidden="true">›</span></button><button class="play-install" id="installapp-play" type="button" onclick="installVitrano()"><span class="play-install-icon" aria-hidden="true"><svg viewBox="0 0 48 48"><path fill="#00D6A3" d="M7 4.8v38.4L27.4 24z"/><path fill="#4285F4" d="M7 4.8 31.8 18.9 27.4 24z"/><path fill="#FBBC04" d="M27.4 24 31.8 29.1 7 43.2z"/><path fill="#EA4335" d="M31.8 18.9 42 24.7c1.9 1.1 1.9 2.7 0 3.8l-10.2 5.8-4.4-10.3z"/></svg></span><span class="play-install-copy"><b>Google Play</b><small>Додаток VITRANO</small></span><span class="play-install-download" aria-hidden="true">↓</span><span class="ios-install-chevron" aria-hidden="true">›</span></button></div></div></header>
 <main id="storefront"><div class="hero-carousel" id="heroCarousel" aria-label="Головні банери"><section class="hero"><div class="hero-copy"><div class="eyebrow">VITRANO · ТВІЙ СВІТ ПОКУПОК</div><h1>Краще для дому та щоденного життя</h1><p>Знаходь потрібні товари, порівнюй пропозиції та обирай зручно.</p><button class="primary" onclick="go('catalog')">Дивитися каталог　→</button></div><div class="hero-art" aria-hidden="true"></div></section></div>
