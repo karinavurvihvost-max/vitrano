@@ -424,9 +424,11 @@ const warehouseOffers=[1,2,3].map(n=>offers.find(o=>o.supplier_name==='Скла�
 const visibleOffers=warehouseOffers.length?warehouseOffers:offers.slice(0,2);
 const prices=visibleOffers.map(o=>Number(o.retail_price)).filter(n=>Number.isFinite(n)&&n>0);
 const priceLabel=prices.length?'від '+money(Math.min(...prices)):'Ціна не задана';
-const stock=offerStatus(p),activeWarehouseOffers=visibleOffers.filter(o=>o.is_active!==false);
-const allWarehousesAvailable=activeWarehouseOffers.length>0&&activeWarehouseOffers.every(o=>o.availability==='available');
-const stockLabel=stock==='available'?(allWarehousesAvailable?'В наявності на всіх складах':'Є наявність на окремих складах'):stock==='check'?'Наявність уточнюється':'Немає в наявності';
+const stock=offerStatus(p);
+const availableWarehouseNumbers=visibleOffers.map(o=>{const m=(o.supplier_name||'').match(/^Склад ([123])$/);return m&&o.availability==='available'?m[1]:null}).filter(Boolean);
+const allWarehousesAvailable=[1,2,3].every(n=>availableWarehouseNumbers.includes(String(n)));
+const availableWarehouseLabel=availableWarehouseNumbers.length===1?'В наявності на складі '+availableWarehouseNumbers[0]:availableWarehouseNumbers.length>1?'В наявності на складах '+availableWarehouseNumbers.join(', '):'В наявності';
+const stockLabel=stock==='available'?(allWarehousesAvailable?'В наявності на всіх складах':availableWarehouseLabel):stock==='check'?'Наявність уточнюється':'Немає в наявності';
 const offerLines=visibleOffers.map((o,i)=>{
   const warehouse=/^Склад [123]$/.test(o.supplier_name||'')?o.supplier_name:'Склад '+(i+1);
   const availability=o.availability==='available'?'В наявності':o.availability==='unavailable'?'Немає в наявності':'Уточнюється';
