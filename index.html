@@ -1135,7 +1135,7 @@ function animateCartFeedback(){
  const badge=document.querySelector('#cartCountBadge'),nav=document.querySelector('.navitem[data-go="cart"]');
  [badge,nav].forEach(el=>{if(!el)return;el.classList.remove('neon-cart-bump');void el.offsetWidth;el.classList.add('neon-cart-bump')});
 }
-function renderCart(){const totalCount=cart.reduce((n,x)=>n+x.qty,0),count=document.querySelector('#count'),badge=document.querySelector('#cartCountBadge');if(count)count.textContent=totalCount;if(badge){badge.textContent=totalCount>99?'99+':String(totalCount);badge.classList.toggle('has-items',totalCount>0)}const items=document.querySelector('#cartitems');if(items)items.innerHTML=cartMarkup();const modalItems=document.querySelector('#cartmodalitems');if(modalItems)modalItems.innerHTML=cartMarkup()}
+function renderCart(){const totalCount=cart.reduce((n,x)=>n+x.qty,0),count=document.querySelector('#count'),badge=document.querySelector('#cartCountBadge');if(count)count.textContent=totalCount;if(badge){badge.textContent=totalCount>99?'99+':String(totalCount);badge.classList.toggle('has-items',totalCount>0)}const checkoutButton=document.querySelector('#cartwindow .panel > button.primary.wide');if(checkoutButton){checkoutButton.hidden=totalCount===0;checkoutButton.disabled=totalCount===0}const items=document.querySelector('#cartitems');if(items)items.innerHTML=cartMarkup();const modalItems=document.querySelector('#cartmodalitems');if(modalItems)modalItems.innerHTML=cartMarkup()}
 function openCartWindow(){const modal=document.querySelector('#cartmodal');modal.classList.add('show');document.body.classList.add('modal-open');document.body.style.overflow='hidden';document.querySelector('#cartwindow').scrollTop=0;renderCart()}
 function updateCheckoutDelivery(){const carrier=document.querySelector("#checkout-carrier")?.value||"Нова пошта";const branch=document.querySelector("#checkout-branch");if(branch){branch.placeholder=carrier==="Укрпошта"?"Індекс та номер/адреса відділення Укрпошти":"Номер або адреса відділення Нової пошти";branch.autocomplete="off"}const summary=document.querySelector("#checkout-summary");if(summary){const subtotal=cart.reduce((n,x)=>n+(Number(x.price)||0)*(Number(x.qty)||0),0);summary.innerHTML="<b>Підсумок замовлення</b><div style=\"display:flex;justify-content:space-between;gap:12px;margin-top:8px\"><span>Товари</span><b>"+money(subtotal)+"</b></div><div style=\"display:flex;justify-content:space-between;gap:12px;margin-top:6px\"><span>Доставка ("+esc(carrier)+")</span><span>За тарифами перевізника</span></div><div style=\"display:flex;justify-content:space-between;gap:12px;margin-top:8px;border-top:1px solid #d7e5f8;padding-top:8px\"><b>До оплати за товари</b><b>"+money(subtotal)+"</b></div><small class=\"muted\">Вартість доставки не включена: вона залежить від тарифу перевізника.</small>"}}
 function openCheckoutWindow(){if(!cart.length){showToast("Спочатку додайте товари до кошика");return}const result=document.querySelector("#checkoutresult");if(result){result.textContent="";result.classList.add("hidden")}const form=document.querySelector("#checkoutform");if(form){form.hidden=false;const b=form.querySelector("button[type=submit]");if(b){b.disabled=false;b.textContent="Підтвердити замовлення"}}updateCheckoutDelivery();populateCheckoutAddressSelect();document.querySelector("#cartmodal").classList.remove("show");document.querySelector("#checkoutmodal").classList.add("show");document.body.classList.add("modal-open");document.body.style.overflow="hidden";document.querySelector("#checkoutwindow").scrollTop=0}
@@ -1476,4 +1476,155 @@ if(!seen){const show=()=>wrap.classList.add('show');if(document.readyState==='lo
 }
 </style>
 
+<style id="vitrano-neon-visual-fixes">
+/* Final Neon Future contrast and modal fixes */
+body.vitrano-neon .modal-head{
+  position:sticky!important;top:-15px;z-index:8;
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  min-height:54px;padding:5px 0 10px!important;margin:0 0 12px!important;
+  background:linear-gradient(110deg,#0d2949 0%,#09203a 62%,#0b3043 100%)!important;
+  color:#f1f8ff!important;border-bottom:1px solid rgba(92,190,255,.28);
+  box-shadow:0 8px 18px rgba(0,0,0,.12);
+}
+body.vitrano-neon .modal-head h2,
+body.vitrano-neon .modal-head strong,
+body.vitrano-neon #sectiontitle{
+  color:#f3f9ff!important;opacity:1!important;text-shadow:0 0 14px rgba(56,170,255,.18);
+}
+body.vitrano-neon .modal-head .iconbtn{
+  background:linear-gradient(145deg,#183b5e,#102945)!important;
+  border:1px solid rgba(105,190,255,.38)!important;color:#e6f6ff!important;
+}
+body.vitrano-neon #detailcontent .modal-head{margin-bottom:6px!important}
+body.vitrano-neon .review-panel,
+body.vitrano-neon #detailcontent .review-panel{
+  background:linear-gradient(150deg,rgba(17,43,72,.98),rgba(7,22,42,.99))!important;
+  border:1px solid rgba(87,174,238,.28)!important;border-radius:17px!important;
+  color:#e6f3ff!important;box-shadow:0 12px 28px rgba(0,0,0,.23),inset 0 1px 0 rgba(255,255,255,.035)!important;
+}
+body.vitrano-neon .review-panel h3,
+body.vitrano-neon #detailcontent .review-panel h3{color:#eaf6ff!important}
+body.vitrano-neon .review-panel p,
+body.vitrano-neon .review-panel .muted{color:#9db5d1!important}
+body.vitrano-neon .review-item{border-color:rgba(100,173,229,.18)!important;color:#dcecff!important}
+body.vitrano-neon .rating-picker button{
+  background:rgba(16,43,70,.9)!important;border:1px solid rgba(102,177,235,.24)!important;
+  color:#f6bd54!important;
+}
+body.vitrano-neon .rating-picker button.selected{
+  background:linear-gradient(145deg,rgba(100,68,22,.52),rgba(50,38,23,.78))!important;
+  border-color:rgba(255,194,86,.5)!important;color:#ffd36e!important;
+}
+body.vitrano-neon .review-form textarea{
+  background:rgba(5,20,38,.94)!important;color:#eaf6ff!important;border-color:rgba(103,177,237,.3)!important;
+}
+body.vitrano-neon .review-form textarea::placeholder{color:#89a5c5!important}
+body.vitrano-neon .categories .category>span:last-child{
+  color:#e0f1ff!important;text-shadow:0 1px 8px rgba(35,139,230,.2);opacity:1!important;
+}
+body.vitrano-neon .categories .category{
+  background:linear-gradient(150deg,rgba(19,47,78,.98),rgba(7,22,42,.98))!important;
+  border-color:rgba(102,183,245,.3)!important;
+  box-shadow:0 10px 24px rgba(0,0,0,.24),inset 0 1px 0 rgba(255,255,255,.06)!important;
+}
+body.vitrano-neon .categories .category:before{
+  background:radial-gradient(circle at 22% 8%,rgba(109,190,255,.18),transparent 46%),linear-gradient(125deg,rgba(20,140,255,.1),transparent 64%)!important;
+}
+body.vitrano-neon .vitrano-info-section,
+body.vitrano-neon .delivery-info,
+body.vitrano-neon .easy-shopping{
+  background:linear-gradient(150deg,rgba(17,43,73,.97),rgba(7,22,42,.98) 72%,rgba(8,35,52,.98))!important;
+  border:1px solid rgba(94,176,237,.3)!important;
+  box-shadow:0 15px 34px rgba(0,0,0,.25),inset 0 1px 0 rgba(255,255,255,.04)!important;
+}
+body.vitrano-neon .info-heading h2,
+body.vitrano-neon .info-section-title h2{color:#eaf6ff!important}
+body.vitrano-neon .info-heading p,
+body.vitrano-neon .info-section-title p{color:#9ab5d3!important}
+body.vitrano-neon .info-eyebrow{color:#63c8ff!important}
+body.vitrano-neon .delivery-illustration{
+  background:linear-gradient(145deg,rgba(18,68,108,.8),rgba(8,34,60,.9))!important;
+  border:1px solid rgba(95,186,249,.23);color:#e7f6ff;
+}
+body.vitrano-neon .delivery-card{
+  background:linear-gradient(150deg,rgba(20,52,84,.98),rgba(8,26,47,.98))!important;
+  border:1px solid rgba(99,177,238,.27)!important;
+  box-shadow:0 9px 22px rgba(0,0,0,.2),inset 0 1px 0 rgba(255,255,255,.04)!important;
+  color:#e7f3ff!important;
+}
+body.vitrano-neon .delivery-title{color:#eaf6ff!important}
+body.vitrano-neon .delivery-copy{color:#a2bad5!important}
+body.vitrano-neon .delivery-icon{
+  background:linear-gradient(145deg,rgba(13,68,108,.88),rgba(9,35,61,.94))!important;
+  border:1px solid rgba(98,186,248,.2);color:#73d5ff;
+}
+body.vitrano-neon .info-arrow{
+  background:linear-gradient(145deg,#087dff,#00a6ca)!important;color:#fff!important;
+  box-shadow:0 0 16px rgba(0,147,255,.27)!important;
+}
+body.vitrano-neon .easy-card{
+  background:linear-gradient(150deg,rgba(20,50,80,.98),rgba(8,25,46,.98))!important;
+  border:1px solid rgba(99,177,238,.25)!important;color:#e7f3ff!important;
+}
+body.vitrano-neon .easy-card b{color:#eaf6ff!important}
+body.vitrano-neon .easy-card>span:last-child{color:#a2bad5!important}
+body.vitrano-neon #sectionbody .va-card,
+body.vitrano-neon #sectionbody .va-order{
+  background:linear-gradient(150deg,rgba(17,43,72,.98),rgba(7,22,42,.98))!important;
+  border:1px solid rgba(93,174,236,.27)!important;color:#e6f3ff!important;
+  box-shadow:0 12px 28px rgba(0,0,0,.22)!important;
+}
+body.vitrano-neon #sectionbody .va-card h3,
+body.vitrano-neon #sectionbody .va-order-no{color:#eaf6ff!important}
+body.vitrano-neon #sectionbody .va-muted,
+body.vitrano-neon #sectionbody .va-empty,
+body.vitrano-neon #sectionbody .va-order .va-muted{color:#9db6d3!important}
+body.vitrano-neon #sectionbody .va-stat{
+  background:rgba(7,25,46,.9)!important;border:1px solid rgba(91,171,234,.22)!important;
+}
+body.vitrano-neon #sectionbody .va-stat b{color:#eaf6ff!important}
+body.vitrano-neon #sectionbody .va-stat span{color:#9db6d3!important}
+body.vitrano-neon #sectionbody .va-shortcut{
+  background:rgba(9,30,54,.92)!important;border:1px solid rgba(91,174,238,.25)!important;color:#dceeff!important;
+}
+body.vitrano-neon #sectionbody .va-address{
+  background:rgba(8,27,50,.9)!important;border-color:rgba(89,168,229,.25)!important;color:#dceeff!important;
+}
+body.vitrano-neon #sectionbody .va-address-title{color:#e7f3ff!important}
+body.vitrano-neon #sectionbody .va-address-form{
+  background:rgba(8,27,50,.82)!important;border-color:rgba(95,174,235,.32)!important;
+}
+body.vitrano-neon #sectionbody .va-address-form label,
+body.vitrano-neon #sectionbody .va-field{color:#b8d0e9!important}
+body.vitrano-neon #sectionbody .va-address-form input,
+body.vitrano-neon #sectionbody .va-address-form select,
+body.vitrano-neon #sectionbody .va-field input{
+  background:rgba(4,19,36,.96)!important;border-color:rgba(91,173,236,.3)!important;color:#e8f4ff!important;
+}
+body.vitrano-neon #sectionbody .va-filter button{
+  background:rgba(8,28,51,.92)!important;border-color:rgba(91,170,230,.25)!important;color:#b9d3ec!important;
+}
+body.vitrano-neon #sectionbody .va-filter button.active{
+  background:linear-gradient(110deg,#087bff,#00a9cb)!important;color:#fff!important;
+}
+body.vitrano-neon .bottomnav .navitem{
+  color:#a9c9e8!important;opacity:1!important;
+}
+body.vitrano-neon .bottomnav .navitem span{color:#9dcef5!important}
+body.vitrano-neon .bottomnav .navitem[data-go="favorites"] span{color:#ff77b7!important}
+body.vitrano-neon .bottomnav .navitem.active,
+body.vitrano-neon .bottomnav .navitem.active span{
+  color:#fff!important;
+}
+body.vitrano-neon #cartwindow .panel>.primary[hidden]{display:none!important}
+@media(max-width:620px){
+ body.vitrano-neon .modal-head{min-height:50px;margin-bottom:9px!important}
+ body.vitrano-neon .review-panel{padding:12px!important}
+ body.vitrano-neon .delivery-cards{gap:8px}
+ body.vitrano-neon .delivery-card{padding:11px;min-height:180px}
+ body.vitrano-neon .delivery-title{font-size:15px}
+ body.vitrano-neon .delivery-copy{font-size:10px}
+ body.vitrano-neon .easy-card{padding:12px}
+}
+</style>
 </body></html>
