@@ -367,7 +367,7 @@ async function handleRequest(req, res) {
       const params = [], filters = ['p.is_visible=true'];
       if (q) { params.push('%' + q.replace(/[\\%_]/g, '\\$&') + '%'); filters.push(`(p.name ilike $1 escape '\\\\' or coalesce(p.description,'') ilike $1 escape '\\\\')`); }
       if (category) { params.push(category); filters.push(`exists (select 1 from product_categories pcx join categories cx on cx.id=pcx.category_id where pcx.product_id=p.id and cx.slug=${params.length})`); }
-      const pageLimit = Math.max(1, Math.min(12, Math.trunc(Number(url.searchParams.get('limit')) || 12)));
+      const pageLimit = Math.max(1, Math.min(24, Math.trunc(Number(url.searchParams.get('limit')) || 24)));
       const offset = Math.max(0, Math.trunc(Number(url.searchParams.get('offset')) || 0));
       const totalResult = await pool.query(`
         select count(*)::int as count
