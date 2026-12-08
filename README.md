@@ -7,7 +7,7 @@
 - Код: GitHub; гілка `main` збережена, `cloudflare-migration` — окрема гілка перенесення.
 - База: окремий проєкт Neon `vitrano-store`, production branch `production`, database `neondb`.
 - Цільова платформа: Cloudflare Pages + Pages Functions + Hyperdrive.
-- Цільовий домен Pages: https://vitrano-storefront.pages.dev
+- Цільовий домен Pages: https://vitrano-storefront-git.pages.dev
 - Старі Render-ресурси не видаляються цією міграцією.
 
 ## Перевірені дані Neon
@@ -29,7 +29,7 @@
 1. Створити Hyperdrive-конфігурацію для Neon production / neondb; не зберігати DATABASE_URL у GitHub.
 2. Підключити Hyperdrive як `HYPERDRIVE` до Pages Functions для production і preview.
 3. Додати `ADMIN_API_TOKEN` у Cloudflare Pages як Secret.
-4. Додати `ALLOWED_ORIGIN=https://vitrano-storefront.pages.dev`.
+4. Додати `ALLOWED_ORIGIN=https://vitrano-storefront-git.pages.dev`.
 5. Залишити `OPEN_ADMIN_ACCESS=false` та `SIGA_IMPORT_ON_START=false`.
 6. Перевірити `/api/health`, `/api/products`, тестове замовлення та вхід до адмін-панелі перед зміною основного домену.
 
