@@ -1627,4 +1627,60 @@ body.vitrano-neon #cartwindow .panel>.primary[hidden]{display:none!important}
  body.vitrano-neon .easy-card{padding:12px}
 }
 </style>
+<style id="vitrano-neon-detail-title-and-warehouse-contrast">
+/* Keep product names and both warehouse options readable on dark surfaces. */
+body.vitrano-neon #detailcontent .product-detail-title{
+  color:#eff8ff!important;
+  opacity:1!important;
+  text-shadow:0 0 16px rgba(54,169,255,.22)!important;
+}
+body.vitrano-neon #detailcontent .product-detail-title:before{
+  background:linear-gradient(180deg,#55d8ff,#0878ff)!important;
+  box-shadow:0 0 12px rgba(40,177,255,.42);
+}
+body.vitrano-neon #detailcontent .product-detail-title:after{
+  background:linear-gradient(90deg,#68d5ff,rgba(104,213,255,0))!important;
+}
+body.vitrano-neon #detailcontent .warehouse-compare-row .supplier-option:not(.selected){
+  background:linear-gradient(150deg,rgba(16,43,72,.98),rgba(7,23,43,.99))!important;
+  border:1px solid rgba(103,180,240,.36)!important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.04),0 7px 17px rgba(0,0,0,.16)!important;
+}
+body.vitrano-neon #detailcontent .warehouse-compare-row .supplier-option:not(.selected) .supplier-option-info b{
+  color:#e7f5ff!important;
+  text-shadow:0 0 10px rgba(50,161,237,.13);
+}
+body.vitrano-neon #detailcontent .warehouse-compare-row .supplier-option:not(.selected) .supplier-option-info .muted{
+  color:#a8c1dc!important;
+  opacity:1!important;
+}
+body.vitrano-neon #detailcontent .warehouse-compare-row .supplier-option:not(.selected) strong{
+  color:#7cdbff!important;
+  text-shadow:0 0 13px rgba(46,177,255,.2);
+}
+body.vitrano-neon #detailcontent .warehouse-compare-row .supplier-option.selected[data-warehouse="1"]{
+  background:linear-gradient(150deg,rgba(0,105,230,.24),rgba(4,44,93,.94))!important;
+  border:2px solid #2daaff!important;
+  box-shadow:0 0 0 2px rgba(45,170,255,.14),0 0 17px rgba(0,138,255,.18)!important;
+}
+body.vitrano-neon #detailcontent .warehouse-compare-row .supplier-option.selected[data-warehouse="1"] .supplier-option-info b,
+body.vitrano-neon #detailcontent .warehouse-compare-row .supplier-option.selected[data-warehouse="1"] .supplier-option-info .muted,
+body.vitrano-neon #detailcontent .warehouse-compare-row .supplier-option.selected[data-warehouse="1"] strong{
+  color:#eaf7ff!important;opacity:1!important;
+}
+body.vitrano-neon #detailcontent .warehouse-compare-row .supplier-option.selected[data-warehouse="2"]{
+  background:linear-gradient(150deg,#e8fff3,#cdf8e2)!important;
+  border:2px solid #11c77b!important;
+  box-shadow:0 0 0 2px rgba(17,199,123,.14),0 0 17px rgba(17,199,123,.2)!important;
+}
+body.vitrano-neon #detailcontent .warehouse-compare-row .supplier-option.selected[data-warehouse="2"] .supplier-option-info b{
+  color:#08784d!important;
+}
+body.vitrano-neon #detailcontent .warehouse-compare-row .supplier-option.selected[data-warehouse="2"] .supplier-option-info .muted{
+  color:#287b5b!important;opacity:1!important;
+}
+body.vitrano-neon #detailcontent .warehouse-compare-row .supplier-option.selected[data-warehouse="2"] strong{
+  color:#086e48!important;
+}
+</style>
 </body></html>
