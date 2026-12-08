@@ -294,8 +294,21 @@ export async function handle(req, res, requestClient = null) {
 
 async function handleRequest(req, res) {
   const origin = req.headers.origin;
-  if (origin && !ALLOWED_ORIGINS.has(origin)) return json(res, 403, { error: 'Origin is not allowed' });
-  const corsOrigin = origin && ALLOWED_ORIGINS.has(origin) ? origin : ALLOWED_ORIGIN;
+  const isAllowedOrigin = value => {
+    if (!value) return false;
+    if (ALLOWED_ORIGINS.has(value)) return true;
+    try {
+      const parsed = new URL(value);
+      if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.port) return false;
+      const host = parsed.hostname.toLowerCase();
+      return host === 'vitrano-storefront-git.pages.dev'
+        || host.endsWith('.vitrano-storefront-git.pages.dev');
+    } catch {
+      return false;
+    }
+  };
+  if (origin && !isAllowedOrigin(origin)) return json(res, 403, { error: 'Origin is not allowed' });
+  const corsOrigin = origin && isAllowedOrigin(origin) ? origin : ALLOWED_ORIGIN;
   res.__corsOrigin = corsOrigin;
   if (req.method === 'OPTIONS') {
     res.writeHead(204, { 'access-control-allow-origin': corsOrigin, 'access-control-allow-methods': 'GET,POST,PATCH,DELETE,OPTIONS', 'access-control-allow-headers': 'content-type,authorization', 'access-control-max-age': '600', vary: 'Origin' });
