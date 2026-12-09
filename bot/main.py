@@ -105,7 +105,7 @@ def handle_callback(callback):
         "publish:vitrano": {
             "channel_id": CHANNEL_ID,
             "channel_name": "VITRANO",
-            "store_url": "https://vitrano-storefront.onrender.com/",
+            "store_url": "https://vitrano-storefront-git.pages.dev/",
             "button": "🛍 Відкрити VITRANO"
         },
         "publish:marketmix": {
@@ -203,7 +203,7 @@ def handle_message(message):
             return
         sessions[str(user_id)] = {
             "stage": "photo", "channel_id": CHANNEL_ID,
-            "channel_name": "VITRANO", "store_url": "https://vitrano-storefront.onrender.com/",
+            "channel_name": "VITRANO", "store_url": "https://vitrano-storefront-git.pages.dev/",
             "button": "🛍 Відкрити VITRANO"
         }
         send(chat_id, "VITRANO: надішліть фото товару з готовим підписом українською.")
