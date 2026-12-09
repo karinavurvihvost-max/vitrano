@@ -420,7 +420,19 @@ async function handleRequest(req, res) {
             coalesce(sum(subtotal) filter(where created_at >= now()-interval '7 days' and status not in ('cancelled','returned')),0)::numeric(12,2) as revenue_7d
           from orders
         `);
-        return json(res, 200, { summary: rows[0] || {} });
+        const { rows: sources } = await pool.query(`
+          select
+            coalesce(nullif(attribution_source,''),'direct') as source,
+            count(*)::int as orders,
+            coalesce(sum(subtotal),0)::numeric(12,2) as revenue
+          from orders
+          where created_at >= now()-interval '7 days'
+            and status not in ('cancelled','returned')
+          group by 1
+          order by orders desc, revenue desc
+          limit 10
+        `);
+        return json(res, 200, { summary: rows[0] || {}, sources_7d: sources });
       }
       if (req.method === 'PATCH' && botOrderStatusMatch) {
         const body = await readBody(req);
@@ -641,6 +653,10 @@ async function handleRequest(req, res) {
       if (!/^[0-9a-f-]{36}$/i.test(idempotencyKey)) return json(res,400,{error:'Не вдалося перевірити повторне надсилання. Оновіть сторінку та спробуйте ще раз.'});
       const customer_name = safeString(body.customer_name,120), customer_phone = safeString(body.customer_phone,30);
       const carrier = body.carrier, region = safeString(body.region,100), city = safeString(body.city,100), branch = safeString(body.branch,160);
+      const attributionSource = safeString(body.attribution_source,80);
+      const attributionMedium = safeString(body.attribution_medium,80);
+      const attributionCampaign = safeString(body.attribution_campaign,120);
+      const attributionLandingPage = safeString(body.attribution_landing_page,240);
       const items = Array.isArray(body.items) ? body.items : [];
       if (customer_name.length < 3 || !validPhone(customer_phone) || !['nova_poshta','ukrposhta'].includes(carrier) || region.length < 2 || city.length < 2 || branch.length < 1)
         return json(res,400,{error:'Перевірте ім’я, телефон, спосіб доставки, місто та відділення.'});
@@ -718,10 +734,18 @@ async function handleRequest(req, res) {
           on conflict(phone) do update set full_name=excluded.full_name,updated_at=now()
           returning id`,[customer_name,customer_phone]);
         const { rows: orders } = await client.query(`
-          insert into orders(customer_id,customer_name,customer_phone,carrier,region,city,branch,supplier_id,status,payment_status,delivery_status,subtotal)
-          values($1,$2,$3,$4,$5,$6,$7,$8,'new','unpaid','not_shipped',$9)
+          insert into orders(
+            customer_id,customer_name,customer_phone,carrier,region,city,branch,supplier_id,
+            status,payment_status,delivery_status,subtotal,
+            attribution_source,attribution_medium,attribution_campaign,attribution_landing_page
+          )
+          values($1,$2,$3,$4,$5,$6,$7,$8,'new','unpaid','not_shipped',$9,$10,$11,$12,$13)
           returning id,order_number,status,subtotal,created_at`,
-          [customerRows[0].id,customer_name,customer_phone,carrier,region,city,branch,offers[0].supplier_id,subtotal]);
+          [
+            customerRows[0].id,customer_name,customer_phone,carrier,region,city,branch,
+            offers[0].supplier_id,subtotal,attributionSource||null,attributionMedium||null,
+            attributionCampaign||null,attributionLandingPage||null
+          ]);
         const order=orders[0];
         await client.query('insert into order_idempotency_keys(idempotency_key,order_id) values($1,$2)',[idempotencyKey,order.id]);
         for (const id of ids) {
