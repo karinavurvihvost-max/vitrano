@@ -7,3 +7,6 @@ compatibility_flags = ["nodejs_compat", "enable_nodejs_http_server_modules", "no
 binding = "HYPERDRIVE"
 id = "97872aacc2cb4a0b8a884f441b69bff3"
 
+[[kv_namespaces]]
+binding = "TELEGRAM_EVENTS"
+id = "1537bef6f5114c449ff66e2b69480bbe"
