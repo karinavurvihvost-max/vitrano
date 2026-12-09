@@ -15,7 +15,8 @@ export async function onRequest({ request, env }) {
   configureRuntime({
     allowedOrigin: env.ALLOWED_ORIGIN || "https://vitrano-storefront-git.pages.dev",
     adminApiToken: env.ADMIN_API_TOKEN || "",
-    openAdminAccess: false
+    openAdminAccess: false,
+    telegramEvents: env.TELEGRAM_EVENTS || null
   });
 
   // Cloudflare recommends a pg.Client per request; Hyperdrive manages the
