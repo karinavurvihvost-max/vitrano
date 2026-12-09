@@ -311,6 +311,25 @@ async function handleMessage(env, message) {
   }
 }
 
+
+async function resolveSecrets(env) {
+  // Secrets Store bindings are asynchronous objects. Read the secret value with .get()
+  // and pass only the resolved strings to the bot logic.
+  const [BOT_TOKEN, ADMIN_ID, CHANNEL_ID, MARKETMIX_CHANNEL_ID] = await Promise.all([
+    env.BOT_TOKEN?.get(),
+    env.ADMIN_ID?.get(),
+    env.CHANNEL_ID?.get(),
+    env.MARKETMIX_CHANNEL_ID?.get()
+  ]);
+  return {
+    STATE: env.STATE,
+    BOT_TOKEN: BOT_TOKEN || "",
+    ADMIN_ID: ADMIN_ID || "",
+    CHANNEL_ID: CHANNEL_ID || "",
+    MARKETMIX_CHANNEL_ID: MARKETMIX_CHANNEL_ID || ""
+  };
+}
+
 async function configureWebhook(env, workerUrl) {
   const missing = ["BOT_TOKEN", "ADMIN_ID", "CHANNEL_ID"].filter((key) => !env[key]);
   if (missing.length) {
@@ -348,6 +367,13 @@ async function configureWebhook(env, workerUrl) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    let config;
+    try {
+      config = await resolveSecrets(env);
+    } catch (error) {
+      console.error("Secret Store read failed:", error.message);
+      return json({ status: "error", error: "Не удалось прочитать секреты Cloudflare Secret Store." }, 503);
+    }
 
     if (request.method === "GET" && url.pathname === "/") {
       return new Response(
@@ -357,23 +383,23 @@ export default {
     }
 
     if (request.method === "GET" && url.pathname === "/health") {
-      const missing = ["BOT_TOKEN", "ADMIN_ID", "CHANNEL_ID"].filter((key) => !env[key]);
+      const missing = ["BOT_TOKEN", "ADMIN_ID", "CHANNEL_ID"].filter((key) => !config[key]);
       return json({
         status: "ok",
         service: "vitrano-telegram-publisher",
         configured: missing.length === 0,
         missing,
-        marketmixConfigured: Boolean(env.MARKETMIX_CHANNEL_ID)
+        marketmixConfigured: Boolean(config.MARKETMIX_CHANNEL_ID)
       });
     }
 
     if (request.method === "GET" && url.pathname === "/setup") {
       try {
-        const setup = await configureWebhook(env, url.origin);
+        const setup = await configureWebhook(config, url.origin);
         return json(setup, setup.configured ? 200 : 409);
       } catch (error) {
         console.error("Webhook setup failed:", error.message);
-        return json({ configured: false, error: "Не удалось подключить Telegram webhook. Проверьте BOT_TOKEN." }, 502);
+        return json({ configured: false, error: error.message || "Не удалось подключить Telegram webhook." }, 502);
       }
     }
 
@@ -381,12 +407,12 @@ export default {
       return new Response("Not found", { status: 404 });
     }
 
-    if (!env.BOT_TOKEN || !env.ADMIN_ID || !env.STATE) {
+    if (!config.BOT_TOKEN || !config.ADMIN_ID || !config.STATE) {
       return new Response("Bot is not configured", { status: 503 });
     }
 
     const receivedSecret = request.headers.get("X-Telegram-Bot-Api-Secret-Token") || "";
-    const expectedSecret = await webhookSecret(env.BOT_TOKEN);
+    const expectedSecret = await webhookSecret(config.BOT_TOKEN);
     if (receivedSecret !== expectedSecret) {
       return new Response("Forbidden", { status: 403 });
     }
@@ -407,9 +433,9 @@ export default {
 
     try {
       if (update.callback_query) {
-        await handleCallback(env, update.callback_query);
+        await handleCallback(config, update.callback_query);
       } else if (update.message) {
-        await handleMessage(env, update.message);
+        await handleMessage(config, update.message);
       }
     } catch (error) {
       console.error("Update handling failed:", error.message);
