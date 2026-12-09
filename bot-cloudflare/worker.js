@@ -274,9 +274,9 @@ function buildCatalogCaption(product, offer, template, locale) {
   const price = activePromotionPrice(product, basePrice);
   const inPromo = price < basePrice;
   let label = "";
-  if (template === "promo") label = russian ? "🔥 <b>АКЦИЯ VITRANO</b>\\n" : "🔥 <b>АКЦІЯ VITRANO</b>\\n";
-  if (template === "new") label = russian ? "✨ <b>НОВИНКА</b>\\n" : "✨ <b>НОВИНКА</b>\\n";
-  if (template === "set") label = russian ? "🎁 <b>НАБОР</b>\\n" : "🎁 <b>НАБІР</b>\\n";
+  if (template === "promo") label = russian ? "🔥 <b>АКЦИЯ VITRANO</b>\n" : "🔥 <b>АКЦІЯ VITRANO</b>\n";
+  if (template === "new") label = russian ? "✨ <b>НОВИНКА</b>\n" : "✨ <b>НОВИНКА</b>\n";
+  if (template === "set") label = russian ? "🎁 <b>НАБОР</b>\n" : "🎁 <b>НАБІР</b>\n";
   let priceLine = "💰 <b>" + formatMoney(price) + "</b>";
   if (inPromo || template === "promo") {
     priceLine = "💰 <s>" + formatMoney(basePrice) + "</s>  <b>" + formatMoney(price) + "</b>";
@@ -291,9 +291,9 @@ function buildCatalogCaption(product, offer, template, locale) {
     priceLine,
     "✅ <b>" + stockLabel + "</b> · " + escapeHtml(cleanText(offer.supplier_name || (russian ? "Склад" : "Склад"), 40))
   ];
-  if (category) parts.push("#VITRANO #" + category.replace(/[^\\p{L}\\p{N}_]+/gu, "_"));
+  if (category) parts.push("#VITRANO #" + category.replace(/[^\p{L}\p{N}_]+/gu, "_"));
   parts.push("<i>" + orderLabel + "</i>");
-  return parts.filter(Boolean).join("\\n\\n").slice(0, 1024);
+  return parts.filter(Boolean).join("\n\n").slice(0, 1024);
 }
 
 function buildManualCaption(caption, template, locale) {
@@ -301,14 +301,14 @@ function buildManualCaption(caption, template, locale) {
   const safeCaption = escapeHtml(cleanText(caption, 900));
   const labels = russian ? {
     standard: "",
-    promo: "🔥 <b>АКЦИЯ</b>\\n",
-    new: "✨ <b>НОВИНКА</b>\\n",
-    set: "🎁 <b>НАБОР</b>\\n"
+    promo: "🔥 <b>АКЦИЯ</b>\n",
+    new: "✨ <b>НОВИНКА</b>\n",
+    set: "🎁 <b>НАБОР</b>\n"
   } : {
     standard: "",
-    promo: "🔥 <b>АКЦІЯ</b>\\n",
-    new: "✨ <b>НОВИНКА</b>\\n",
-    set: "🎁 <b>НАБІР</b>\\n"
+    promo: "🔥 <b>АКЦІЯ</b>\n",
+    new: "✨ <b>НОВИНКА</b>\n",
+    set: "🎁 <b>НАБІР</b>\n"
   };
   return (labels[template] || "") + safeCaption;
 }
