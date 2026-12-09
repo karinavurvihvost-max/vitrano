@@ -106,13 +106,13 @@ def handle_callback(callback):
             "channel_id": CHANNEL_ID,
             "channel_name": "VITRANO",
             "store_url": "https://vitrano-storefront-git.pages.dev/",
-            "button": "🛍 Відкрити VITRANO"
+            "button": "🛒 ЗАМОВИТИ"
         },
         "publish:marketmix": {
             "channel_id": MARKETMIX_CHANNEL_ID,
             "channel_name": "Market Mix",
             "store_url": MARKETMIX_STORE_URL,
-            "button": "🛒 Перейти в магазин"
+            "button": "🛒 ЗАМОВИТИ"
         }
     }
     selected = channels.get(data)
