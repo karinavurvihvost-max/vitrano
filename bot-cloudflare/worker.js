@@ -604,8 +604,13 @@ async function notifyOrderAdmins(env, order) {
     if (canRole(admins[id], "orders")) recipients.add(String(id));
   });
   for (const chatId of recipients) {
-    try { await sendOrderCard(env, chatId, order); }
-    catch (error) { console.error("Order notification failed for an admin:", error.message); }
+    try {
+      const settings = await getNotificationPreferences(env, chatId);
+      if (settings.orders === false) continue;
+      await sendOrderCard(env, chatId, order);
+    } catch (error) {
+      console.error("Order notification failed for an admin:", error.message);
+    }
   }
 }
 
@@ -810,8 +815,13 @@ async function checkCatalogChanges(env) {
       + (priceChanged ? "Ціна: " + formatMoney(old.price) + " → " + formatMoney(cur.price) + "\n" : "")
       + (availabilityChanged ? "Наявність: " + escapeHtml(old.availability) + " → " + escapeHtml(cur.availability) : "");
     for (const recipient of recipients) {
-      try { await sendMessage(env, recipient, message, null, { parse_mode: "HTML" }); }
-      catch (error) { console.error("Catalog alert failed:", error.message); }
+      try {
+        const settings = await getNotificationPreferences(env, recipient);
+        if (settings.catalog === false) continue;
+        await sendMessage(env, recipient, message, null, { parse_mode: "HTML" });
+      } catch (error) {
+        console.error("Catalog alert failed:", error.message);
+      }
     }
     const publishedKeys = await listKeys(env, "published:", 100);
     for (const key of publishedKeys) {
@@ -890,6 +900,8 @@ async function activateWebhook(env, workerUrl) {
   await telegram(env, "setMyCommands", {
     commands: [
       { command: "start", description: "Головне меню VITRANO" },
+      { command: "menu", description: "Відкрити головне меню" },
+      { command: "notifications", description: "Налаштувати сповіщення" },
       { command: "post", description: "Створити публікацію з каталогу" },
       { command: "catalog", description: "Знайти товар у каталозі" },
       { command: "manual", description: "Створити ручну публікацію з фото" },
@@ -924,11 +936,149 @@ async function startCatalogFlow(env, chatId, userId) {
   await sendChannelSelection(env, chatId);
 }
 
+async function getNotificationPreferences(env, userId) {
+  return (await env.STATE.get("notifications:" + String(userId), "json")) || {
+    orders: true,
+    catalog: true
+  };
+}
+
+async function showNotificationSettings(env, chatId, userId) {
+  const settings = await getNotificationPreferences(env, userId);
+  const toggle = function (key, title) {
+    return {
+      text: (settings[key] === false ? "🔕 " : "🔔 ") + title + ": " + (settings[key] === false ? "ВЫКЛ" : "ВКЛ"),
+      callback_data: "notify:toggle:" + key
+    };
+  };
+  await sendMessage(env, chatId,
+    "🔔 <b>УВЕДОМЛЕНИЯ</b>\n\n"
+    + "Включите только те сообщения, которые нужны именно этому администратору. Настройки не меняют уведомления других участников.",
+    { inline_keyboard: [
+      [toggle("orders", "Нові замовлення")],
+      [toggle("catalog", "Зміни ціни та наявності")],
+      [{ text: "↩️ ГОЛОВНЕ МЕНЮ", callback_data: "start:menu" }]
+    ] },
+    { parse_mode: "HTML" }
+  );
+}
+
+async function sendMainMenu(env, chatId, userId) {
+  const rows = [
+    [
+      { text: "🛍 КАТАЛОГ", callback_data: "start:catalog" },
+      { text: "🎨 КОНСТРУКТОР", callback_data: "start:post" }
+    ],
+    [
+      { text: "📝 ЧЕРНЕТКИ", callback_data: "start:drafts" },
+      { text: "🕒 РОЗКЛАД", callback_data: "start:schedule" }
+    ],
+    [
+      { text: "📢 ОПУБЛІКОВАНІ", callback_data: "start:posts" },
+      { text: "🖼 РУЧНИЙ ПОСТ", callback_data: "start:manual" }
+    ],
+    [
+      { text: "📦 ЗАМОВЛЕННЯ", callback_data: "start:orders" },
+      { text: "📊 АНАЛІТИКА", callback_data: "start:stats" }
+    ],
+    [
+      { text: "🔔 СПОВІЩЕННЯ", callback_data: "start:notifications" },
+      { text: "👥 АДМІНІСТРАТОРИ", callback_data: "start:admins" }
+    ]
+  ];
+  await sendMessage(env, chatId,
+    "✦ <b>VITRANO SHOP ASSISTANT</b>\n\n"
+    + "Єдиний центр публікацій, каталогу, замовлень та аналітики.\n"
+    + "Оберіть потрібний розділ нижче. Доступні дії залежать від вашої ролі.",
+    { inline_keyboard: rows },
+    { parse_mode: "HTML" }
+  );
+}
+
 async function handleCallback(env, callback) {
   const userId = callback.from && callback.from.id;
   const chatId = callback.message && callback.message.chat && callback.message.chat.id;
   const data = callback.data || "";
   await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id });
+
+  if (data.startsWith("start:")) {
+    const section = data.slice(6);
+    if (section === "menu") {
+      await sendMainMenu(env, chatId, userId);
+      return;
+    }
+    if (section === "post" || section === "catalog") {
+      if (!(await requirePermission(env, userId, chatId, "publish"))) return;
+      await startCatalogFlow(env, chatId, userId);
+      return;
+    }
+    if (section === "manual") {
+      if (!(await requirePermission(env, userId, chatId, "publish"))) return;
+      await saveSession(env, userId, { stage: "channel", manual: true, channel: "", channelId: "", template: "standard" });
+      await sendChannelSelection(env, chatId);
+      return;
+    }
+    if (section === "drafts") {
+      if (!(await requirePermission(env, userId, chatId, "drafts"))) return;
+      await showDrafts(env, chatId);
+      return;
+    }
+    if (section === "schedule") {
+      if (!(await requirePermission(env, userId, chatId, "approve"))) return;
+      await showSchedules(env, chatId);
+      return;
+    }
+    if (section === "posts") {
+      if (!(await requirePermission(env, userId, chatId, "publish"))) return;
+      await listPublishedPosts(env, chatId);
+      return;
+    }
+    if (section === "orders") {
+      if (!(await requirePermission(env, userId, chatId, "orders"))) return;
+      await showOrders(env, chatId);
+      return;
+    }
+    if (section === "stats") {
+      if (!(await requirePermission(env, userId, chatId, "analytics"))) return;
+      await showStats(env, chatId);
+      return;
+    }
+    if (section === "notifications") {
+      if (!await getRole(env, userId)) {
+        await sendMessage(env, chatId, "Розділ доступний адміністраторам бота.");
+        return;
+      }
+      await showNotificationSettings(env, chatId, userId);
+      return;
+    }
+    if (section === "admins") {
+      if (!isOwner(env, userId)) {
+        await sendMessage(env, chatId, "Керувати адміністраторами може лише власник бота.");
+        return;
+      }
+      const admins = await getAdmins(env);
+      const lines = ["Власник: " + env.ADMIN_ID];
+      Object.entries(admins).forEach(function (entry) {
+        lines.push(entry[0] + " — " + (ROLE_LABELS[entry[1]] || entry[1]));
+      });
+      await sendMessage(env, chatId, lines.join("\\n"));
+      return;
+    }
+  }
+
+  if (data.startsWith("notify:toggle:")) {
+    const key = data.slice("notify:toggle:".length);
+    if (!["orders", "catalog"].includes(key)) return;
+    if (!await getRole(env, userId)) {
+      await sendMessage(env, chatId, "Розділ доступний адміністраторам бота.");
+      return;
+    }
+    const settings = await getNotificationPreferences(env, userId);
+    settings[key] = settings[key] === false;
+    await env.STATE.put("notifications:" + String(userId), JSON.stringify(settings));
+    await showNotificationSettings(env, chatId, userId);
+    return;
+  }
 
   if (data.startsWith("channel:")) {
     if (!(await requirePermission(env, userId, chatId, "publish"))) return;
@@ -1147,25 +1297,8 @@ async function handleMessage(env, message) {
     await sendMessage(env, chatId, "Ваш Telegram ID: " + userId);
     return;
   }
-  if (command === "/start" || command === "/help") {
-    await sendMessage(env, chatId,
-      "👋 <b>VITRANO SHOP ASSISTANT</b>\n\n"
-      + "Я створюю публікації з каталогу магазину, готую чернетки, планую розміщення та відстежую переходи й замовлення.\n\n"
-      + "/post — публікація з каталогу\n"
-      + "/catalog — пошук товару\n"
-      + "/manual — ручна публікація з фото\n"
-      + "/drafts — чернетки та погодження\n"
-      + "/schedule — заплановані пости\n"
-      + "/posts — опубліковані пости\n"
-      + "/categories — категорії магазину\n"
-      + "/stats — аналітика\n"
-      + "/orders — замовлення",
-      { inline_keyboard: [
-        [{ text: "✦ СТВОРИТИ ПУБЛІКАЦІЮ", callback_data: "start:post" }],
-        [{ text: "📦 ЗАМОВЛЕННЯ", callback_data: "start:orders" }, { text: "📊 АНАЛІТИКА", callback_data: "start:stats" }]
-      ] },
-      { parse_mode: "HTML" }
-    );
+  if (command === "/start" || command === "/help" || command === "/menu") {
+    await sendMainMenu(env, chatId, userId);
     return;
   }
   if (!role) {
@@ -1182,6 +1315,15 @@ async function handleMessage(env, message) {
   if (command === "/post" || command === "/catalog") {
     if (!(await requirePermission(env, userId, chatId, "publish"))) return;
     await startCatalogFlow(env, chatId, userId);
+    return;
+  }
+
+  if (command === "/notifications") {
+    if (!role) {
+      await sendMessage(env, chatId, "Цей розділ доступний лише адміністраторам.");
+      return;
+    }
+    await showNotificationSettings(env, chatId, userId);
     return;
   }
 
