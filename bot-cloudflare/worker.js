@@ -1482,6 +1482,7 @@ async function handleMessage(env, message) {
   }
 
   if (command === "/schedule") {
+    if (!(await requirePermission(env, userId, chatId, "approve"))) return;
     await showSchedules(env, chatId);
     return;
   }
