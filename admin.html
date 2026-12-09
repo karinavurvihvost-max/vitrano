@@ -267,6 +267,12 @@ body.light-mode .chat-bubble.customer{background:#f3f6fb!important;color:#17253a
 body.light-mode table{background:#fff!important;color:#17253a!important}
 body.light-mode th{background:#edf2f8!important;color:#26364b!important}
 body.light-mode td,body.light-mode th{border-color:#e0e8f2!important}
+
+/* Product editor must sit above the fixed mobile dock so Save is always reachable */
+.editor-overlay{z-index:100010!important;padding:calc(10px + env(safe-area-inset-top)) 10px calc(10px + env(safe-area-inset-bottom))!important}
+.editor-dialog{max-height:calc(100dvh - 20px - env(safe-area-inset-top) - env(safe-area-inset-bottom))!important;overscroll-behavior:contain!important}
+.editor-actions{position:sticky!important;bottom:0!important;z-index:20!important;padding-bottom:calc(12px + env(safe-area-inset-bottom))!important}
+.mobile-dock{z-index:100002!important}
 </style><main><header><div class="brand-wrap"><div class="brand">VITRANO</div><div class="muted">ADMIN CONTROL CENTER</div></div><div class="header-actions"><button type="button" id="notificationToggle" class="icon-action" aria-label="Сповіщення">🔔<span id="notificationBadge" class="notification-badge hidden">0</span></button><button type="button" id="themeToggle" class="icon-action" aria-label="Змінити тему">☼</button><a href="/" class="store-link">До магазину ↗</a></div></header><aside id="notificationPanel" class="notification-panel hidden" aria-live="polite"><div class="notification-head"><strong>Центр сповіщень</strong><button type="button" id="notificationClose" class="icon-action" aria-label="Закрити">×</button></div><div id="notificationList"></div></aside>
 
 <section id="app"><div class="card"><div class="row"><h1>Панель керування</h1><button id="refresh" class="primary">Оновити</button><button id="logout">Вийти</button></div><div class="stats" id="stats"></div>
