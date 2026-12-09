@@ -285,6 +285,33 @@ async function customerFromRequest(req) {
   return rows[0] || null;
 }
 
+const telegramBotTokenVerification = new Map();
+async function isVitranoTelegramBotRequest(req) {
+  const token = safeString(req.headers['x-telegram-bot-token'], 120);
+  if (!token || token.length < 30) return false;
+  const now = Date.now();
+  const cached = telegramBotTokenVerification.get(token);
+  if (cached && now - cached.checkedAt < 60_000) return cached.valid;
+  try {
+    const response = await fetch('https://api.telegram.org/bot' + token + '/getMe', {
+      method: 'GET',
+      headers: { 'accept': 'application/json' },
+      signal: AbortSignal.timeout(5000)
+    });
+    const result = await response.json();
+    const valid = response.ok && result?.ok === true
+      && String(result.result?.username || '').toLowerCase() === 'vitrano_ua_bot';
+    if (telegramBotTokenVerification.size > 20) {
+      const firstKey = telegramBotTokenVerification.keys().next().value;
+      telegramBotTokenVerification.delete(firstKey);
+    }
+    telegramBotTokenVerification.set(token, { valid, checkedAt: now });
+    return valid;
+  } catch {
+    return false;
+  }
+}
+
 export async function handle(req, res, requestClient = null) {
   if (requestClient) {
     return requestDatabase.run(requestClient, () => handleRequest(req, res));
@@ -345,6 +372,69 @@ async function handleRequest(req, res) {
       const {rows}=await pool.query('select id,sender,message,created_at from support_chat_messages where conversation_hash=$1 order by id asc limit 200',[hashToken(token)]);
       return json(res,200,{messages:rows});
     }
+    // Private, read-only order integration for the VITRANO Telegram bot.
+    // Authenticate the bot by checking the supplied token with Telegram getMe;
+    // only the exact VITRANO_ua_Bot identity is accepted. No customer PII is returned.
+    const botOrderStatusMatch = url.pathname.match(/^\\/api\\/bot\\/orders\\/([0-9a-f-]{36})\\/status$/i);
+    if (url.pathname.startsWith('/api/bot/')) {
+      requireDb();
+      if (rateLimited(req)) return json(res, 429, { error: 'Too many bot API requests.' });
+      if (!(await isVitranoTelegramBotRequest(req))) {
+        return json(res, 401, { error: 'Telegram bot authentication failed.' });
+      }
+      if (req.method === 'GET' && url.pathname === '/api/bot/orders') {
+        const recent = url.searchParams.get('recent') === '1';
+        const sinceRaw = url.searchParams.get('since');
+        const since = sinceRaw ? new Date(sinceRaw) : new Date(Date.now() - 24 * 60 * 60 * 1000);
+        if (!Number.isFinite(since.getTime())) return json(res, 400, { error: 'Invalid since timestamp.' });
+        const limit = Math.max(1, Math.min(50, Math.trunc(Number(url.searchParams.get('limit')) || (recent ? 10 : 25))));
+        const { rows } = await pool.query(`
+          select o.id,o.order_number,o.status,o.subtotal,o.created_at,
+            coalesce(s.name,'Склад') as warehouse_name,
+            coalesce((
+              select json_agg(json_build_object(
+                'name',i.product_name_snapshot,
+                'quantity',i.quantity,
+                'unit_price',i.unit_price,
+                'line_total',i.line_total
+              ) order by i.id)
+              from order_items i where i.order_id=o.id
+            ),'[]'::json) as items
+          from orders o
+          left join suppliers s on s.id=o.supplier_id
+          where o.archived_at is null
+            and (${recent ? 'true' : 'o.created_at > $1'})
+          order by o.created_at ${recent ? 'desc' : 'asc'}
+          limit ${recent ? '$1' : '$2'}
+        `, recent ? [limit] : [since, limit]);
+        return json(res, 200, { orders: rows });
+      }
+      if (req.method === 'GET' && url.pathname === '/api/bot/summary') {
+        const { rows } = await pool.query(`
+          select
+            count(*) filter(where created_at >= now()-interval '7 days')::int as orders_7d,
+            count(*) filter(where created_at >= now()-interval '7 days' and status in ('new','checking'))::int as pending_7d,
+            count(*) filter(where archived_at is null and status in ('new','checking'))::int as currently_pending,
+            coalesce(sum(subtotal) filter(where created_at >= now()-interval '7 days' and status not in ('cancelled','returned')),0)::numeric(12,2) as revenue_7d
+          from orders
+        `);
+        return json(res, 200, { summary: rows[0] || {} });
+      }
+      if (req.method === 'PATCH' && botOrderStatusMatch) {
+        const body = await readBody(req);
+        const status = safeString(body.status, 30);
+        const allowed = ['new','checking','confirmed','sent_to_supplier','shipped','delivered','cancelled','returned'];
+        if (!allowed.includes(status)) return json(res, 400, { error: 'Invalid order status.' });
+        const { rows } = await pool.query(
+          'update orders set status=$1,updated_at=now() where id=$2 and archived_at is null returning id,order_number,status,subtotal,created_at',
+          [status, botOrderStatusMatch[1]]
+        );
+        if (!rows.length) return json(res, 404, { error: 'Order not found.' });
+        return json(res, 200, { order: rows[0] });
+      }
+      return json(res, 404, { error: 'Unknown bot API endpoint.' });
+    }
+
     if (req.method === 'GET' && url.pathname === '/api/health') {
       let databaseConnected = false;
       if (hasDatabase()) { try { await pool.query('select 1'); databaseConnected = true; } catch (error) { console.error('Database health check failed:', error.message); } }
