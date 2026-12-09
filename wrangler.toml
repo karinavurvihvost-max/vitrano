@@ -10,3 +10,8 @@ id = "97872aacc2cb4a0b8a884f441b69bff3"
 [[kv_namespaces]]
 binding = "TELEGRAM_EVENTS"
 id = "1537bef6f5114c449ff66e2b69480bbe"
+
+[[d1_databases]]
+binding = "VITRANO_DB"
+database_name = "vitrano-store-db"
+database_id = "69e40231-1fcf-4054-a2e5-9965f3dd2ea9"
