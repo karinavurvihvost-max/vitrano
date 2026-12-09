@@ -375,7 +375,7 @@ async function handleRequest(req, res) {
     // Private, read-only order integration for the VITRANO Telegram bot.
     // Authenticate the bot by checking the supplied token with Telegram getMe;
     // only the exact VITRANO_ua_Bot identity is accepted. No customer PII is returned.
-    const botOrderStatusMatch = url.pathname.match(/^\\/api\\/bot\\/orders\\/([0-9a-f-]{36})\\/status$/i);
+    const botOrderStatusMatch = url.pathname.match(/^\/api\/bot\/orders\/([0-9a-f-]{36})\/status$/i);
     if (url.pathname.startsWith('/api/bot/')) {
       requireDb();
       if (rateLimited(req)) return json(res, 429, { error: 'Too many bot API requests.' });
