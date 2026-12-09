@@ -4,42 +4,44 @@
 
 ## Інфраструктура
 
-- Код: GitHub; гілка `main` збережена, `cloudflare-migration` — окрема гілка перенесення.
-- База: окремий проєкт Neon `vitrano-store`, production branch `production`, database `neondb`.
-- Цільова платформа: Cloudflare Pages + Pages Functions + Hyperdrive.
-- Цільовий домен Pages: https://vitrano-storefront-git.pages.dev
-- Старі Render-ресурси не видаляються цією міграцією.
+- Код: GitHub; `main` збережено, `cloudflare-migration` — попередня production-гілка міграції, `cloudflare-d1-stage` — ізольована гілка робіт з D1.
+- Cloudflare Pages project: `vitrano-storefront-git`.
+- Preview для D1 staging: https://cloudflare-d1-stage.vitrano-storefront-git.pages.dev
+- Цільова база: Cloudflare D1 `vitrano-store-db`.
+- Тимчасове джерело істини та резерв для API: Neon `vitrano-store`, branch `production`, database `neondb`.
+- Telegram publisher: Cloudflare Worker `vitrano-telegram-publisher`, стан у KV.
+- Старі Render-сервіси залишаються збереженими до завершення перевірок; не видаляти їх під час міграції.
 
-## Перевірені дані Neon
+## Стан перенесення на Cloudflare D1 — 9 грудня 2026 року
 
-На 8 грудня 2026 року read-only запитами перевірено:
-- 71 товар; у всіх заповнено основний URL зображення;
-- 16 категорій;
-- 20 замовлень і 27 позицій замовлень;
-- 18 клієнтів;
-- 6 постачальників;
-- 4 відгуки;
-- 26 повідомлень підтримки;
-- 231 подію аналітики.
+- Створено окрему гілку `cloudflare-d1-stage`; production Pages-гілку не змінено.
+- До preview Pages додано binding `VITRANO_DB` на наявну D1.
+- Додано read-only маршрут `/api/d1-health` для перевірки доступності D1.
+- Додано сумісні таблиці/поля для адрес, замовлень, сесій, аналітики, журналу дій, PWA, чату підтримки та налаштувань.
+- Перенесено та звірено основні дані з Neon:
+  - 81 товар, 17 робочих категорій, 6 постачальників, 211 пропозицій;
+  - 20 клієнтів, 2 адреси, 21 замовлення, 29 позицій;
+  - 4 відгуки, 132 зв'язки товарів із категоріями;
+  - 1 144 записи аудиту, 337 подій аналітики, 9 PWA-інсталяцій;
+  - 20 ключів ідемпотентності, 26 повідомлень підтримки, 1 налаштування вітрини.
+- 5 початкових демо-категорій збережено прихованими; 2 демо-постачальники — збережено неактивними.
+- Перевірка посилань між пропозиціями, товарами, постачальниками, замовленнями, клієнтами, позиціями та відгуками не виявила orphan-записів.
 
-Це підрахунок записів у наявній production-базі; вміст не змінювався.
+**Важливо:** повний API ще не переключений на D1. Поточний `functions/api/[[path]].js` обслуговує бізнес-маршрути через PostgreSQL/Hyperdrive до Neon. Pages preview вже має D1 binding, але це не означає, що всі API-операції виконуються через D1. Спочатку потрібна адаптація SQL та транзакцій під D1 і перевірка кожного сценарію. Neon залишається джерелом істини до завершення цього етапу.
 
-## Розгортання Cloudflare
+## Наступні етапи
 
-1. Створити Hyperdrive-конфігурацію для Neon production / neondb; не зберігати DATABASE_URL у GitHub.
-2. Підключити Hyperdrive як `HYPERDRIVE` до Pages Functions для production і preview.
-3. Додати `ADMIN_API_TOKEN` у Cloudflare Pages як Secret.
-4. Додати `ALLOWED_ORIGIN=https://vitrano-storefront-git.pages.dev`.
-5. Залишити `OPEN_ADMIN_ACCESS=false` та `SIGA_IMPORT_ON_START=false`.
-6. Перевірити `/api/health`, `/api/products`, тестове замовлення та вхід до адмін-панелі перед зміною основного домену.
+1. Переписати/адаптувати API під D1 SQL та транзакційну модель Cloudflare.
+2. Підключити D1 до всіх потрібних Pages environments; перевірити `/api/d1-health`.
+3. Налаштувати `ADMIN_API_TOKEN` як Cloudflare Secret, зберегти `OPEN_ADMIN_ACCESS=false).
+4. Перевірити каталог, фото, клієнтський кабінет, адреси, оформлення замовлень, ТТН, чат, банери, фінанси й аналітику.
+5. Перевірити Telegram Worker та чергу сповіщень про замовлення.
+6. Лише після успішних тестів перенести production branch/домен на перевірену версію.
+7. Після стабільного періоду відключити Render; Neon можна архівувати лише після окремої перевірки резервних копій і повноти міграції.
 
-## Функціональність і безпека
+## Безпека
 
-API обслуговує каталог, пропозиції постачальників, відгуки, профілі та адреси клієнтів, замовлення, ТТН, підтримку, PWA-інсталяції, аналітику й адміністративні операції. Не зберігати DATABASE_URL, ADMIN_API_TOKEN або інші секрети в публічному репозиторії. Не вмикати відкриту адмін-панель. Не підключати VITRANO до бази MarketMix UA. Не видаляти Neon або Render до завершення тестування нової платформи.
-
-
-## Cloudflare database binding
-
-Cloudflare Hyperdrive binding: `HYPERDRIVE` → `vitrano-neon-hyperdrive`.
-
-Pages project: `vitrano-storefront-git`. This binding is configured in both production and preview environments.
+- Не зберігати секрети, токени або паролі в GitHub.
+- Не відкривати адмін-панель публічно; не встановлювати `OPEN_ADMIN_ACCESS=true`.
+- Не підключати VITRANO до бази MarketMix UA.
+- Не видаляти Neon або Render до завершення перенесення й перевірки відновлення.
