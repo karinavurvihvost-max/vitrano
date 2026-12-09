@@ -746,10 +746,55 @@ async function listPublishedPosts(env, chatId) {
   }
   for (const post of entries.slice(0, 10)) {
     await sendMessage(env, chatId, escapeHtml(post.productName || "Публікація") + "\n" + escapeHtml(new Date(post.createdAt).toLocaleString("uk-UA")),
-      { inline_keyboard: [[{ text: "🔄 Оновити ціну/наявність", callback_data: "posted:refresh:" + post.draftId }]] },
+      { inline_keyboard: [
+        [{ text: "✏️ РЕДАГУВАТИ ТЕКСТ", callback_data: "posted:edit:" + post.draftId }],
+        [{ text: "🔄 ОНОВИТИ ЦІНУ/НАЯВНІСТЬ", callback_data: "posted:refresh:" + post.draftId }]
+      ] },
       { parse_mode: "HTML" }
     );
   }
+}
+
+async function replacePublishedCaption(env, draftId, nextCaptionText) {
+  const record = await env.STATE.get("published:" + draftId, "json");
+  if (!record || !record.channelId || !record.messageId) throw new Error("Опублікований пост не знайдено.");
+  const plain = String(nextCaptionText || "").trim().slice(0, 900);
+  if (!plain) throw new Error("Текст публікації не може бути порожнім.");
+  const captionHtml = escapeHtml(plain);
+  const draft = await getDraft(env, draftId);
+  const photo = draft && (draft.photoFileId || (draft.images || [])[0]);
+  let buttonUrl = STORE_BASE;
+  if (record.channel === "vitrano" && record.productId) {
+    buttonUrl = trackedProductUrl(record.productId, "vitrano");
+  } else if (record.channel === "marketmix") {
+    buttonUrl = "https://t.me/marketmixua_bot";
+  }
+  const replyMarkup = { inline_keyboard: [[{ text: "🛒 ЗАМОВИТИ", url: buttonUrl, style: "primary" }]] };
+  const payload = {
+    chat_id: record.channelId,
+    message_id: record.messageId,
+    parse_mode: "HTML",
+    reply_markup: replyMarkup
+  };
+  if (record.isGalleryButton) {
+    payload.text = captionHtml;
+    await telegram(env, "editMessageText", payload);
+  } else if (photo) {
+    payload.caption = captionHtml;
+    await telegram(env, "editMessageCaption", payload);
+  } else {
+    payload.text = captionHtml;
+    await telegram(env, "editMessageText", payload);
+  }
+  record.captionHtml = captionHtml;
+  record.updatedAt = new Date().toISOString();
+  await env.STATE.put("published:" + draftId, JSON.stringify(record), { expirationTtl: EVENT_TTL });
+  if (draft) {
+    draft.captionText = plain;
+    draft.captionHtml = captionHtml;
+    await saveDraft(env, draft);
+  }
+  return record;
 }
 
 async function updatePublishedPost(env, record, product, offer) {
@@ -1316,6 +1361,19 @@ async function handleCallback(env, callback) {
     return;
   }
 
+  if (data.startsWith("posted:edit:")) {
+    if (!(await requirePermission(env, userId, chatId, "publish"))) return;
+    const draftId = data.slice("posted:edit:".length);
+    const record = await env.STATE.get("published:" + draftId, "json");
+    if (!record) {
+      await sendMessage(env, chatId, "Опублікований пост не знайдено.");
+      return;
+    }
+    await saveSession(env, userId, { stage: "edit_published_caption", draftId: draftId });
+    await sendMessage(env, chatId, "Надішліть новий текст для публікації. Поточний текст буде замінено, а кнопка «🛒 ЗАМОВИТИ» залишиться.");
+    return;
+  }
+
   if (data.startsWith("posted:refresh:")) {
     if (!(await requirePermission(env, userId, chatId, "publish"))) return;
     const draftId = data.slice("posted:refresh:".length);
@@ -1497,6 +1555,22 @@ async function handleMessage(env, message) {
   const session = await getSession(env, userId);
   if (!session) {
     await sendMessage(env, chatId, "Використайте /post, щоб створити публікацію, або /help для списку команд.");
+    return;
+  }
+
+  if (session.stage === "edit_published_caption") {
+    if (!text || text.startsWith("/")) {
+      await sendMessage(env, chatId, "Надішліть текст повідомленням або використайте /cancel для скасування.");
+      return;
+    }
+    if (!(await requirePermission(env, userId, chatId, "publish"))) return;
+    try {
+      await replacePublishedCaption(env, session.draftId, text);
+      await deleteSession(env, userId);
+      await sendMessage(env, chatId, "✅ Текст опублікованого поста оновлено. Кнопка замовлення збережена.");
+    } catch (error) {
+      await sendMessage(env, chatId, "Не вдалося оновити пост: " + cleanText(error.message, 250));
+    }
     return;
   }
 
