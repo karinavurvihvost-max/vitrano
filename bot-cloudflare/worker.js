@@ -402,6 +402,9 @@ async function publishDraft(env, draftId) {
       availability: "available"
     };
     await env.STATE.put("published:" + draft.id, JSON.stringify(record), { expirationTtl: EVENT_TTL });
+    if (record.productId) {
+      await env.STATE.put("product-name:" + String(record.productId), JSON.stringify({ name: record.productName }), { expirationTtl: EVENT_TTL });
+    }
     await env.STATE.put("pub:" + draft.id, JSON.stringify({
       draftId: draft.id, productId: record.productId, channel: draft.channel, createdAt: draft.publishedAt
     }), { expirationTtl: EVENT_TTL });
@@ -448,6 +451,7 @@ async function saveCatalogDraft(env, userId, session, product, offer) {
     createdAt: new Date().toISOString()
   };
   await saveDraft(env, draft);
+  await env.STATE.put("product-name:" + String(product.id), JSON.stringify({ name: product.name }), { expirationTtl: EVENT_TTL });
   return draft;
 }
 
@@ -628,6 +632,13 @@ async function showOrders(env, chatId) {
 async function showStats(env, chatId) {
   const summaryResult = await orderApiRequest(env, "GET", "/api/bot/summary");
   const summary = summaryResult.summary || {};
+  const sourceRows = Array.isArray(summaryResult.sources_7d) ? summaryResult.sources_7d : [];
+  const sourceText = sourceRows.length
+    ? sourceRows.map(function (item) {
+        const label = item.source === "direct" ? "Прямі переходи / без UTM" : cleanText(item.source, 60);
+        return "• " + escapeHtml(label) + " — " + Number(item.orders || 0) + " замовл., " + formatMoney(item.revenue || 0);
+      }).join("\\n")
+    : "Поки немає даних про джерела замовлень.";
   const clickKeys = await listKeys(env, "click:", 1000);
   const productCounts = {};
   let clicks7d = 0;
@@ -641,16 +652,17 @@ async function showStats(env, chatId) {
   }
   const top = Object.entries(productCounts).sort(function (a, b) { return b[1] - a[1]; }).slice(0, 5);
   const topText = top.length
-    ? top.map(function (pair, index) { return (index + 1) + ". " + escapeHtml(pair[0]) + " — " + pair[1] + " кліків"; }).join("\n")
+    ? top.map(function (pair, index) { return (index + 1) + ". " + escapeHtml(pair[0]) + " — " + pair[1] + " кліків"; }).join("\\n")
     : "Поки немає переходів із кнопок Telegram.";
   const published = Number(await env.STATE.get("analytics:published")) || 0;
-  const text = "📊 <b>АНАЛІТИКА VITRANO</b>\n\n"
-    + "Публікацій через бота: <b>" + published + "</b>\n"
-    + "Кліків по кнопці за 7 днів: <b>" + clicks7d + "</b>\n"
-    + "Замовлень за 7 днів: <b>" + Number(summary.orders_7d || 0) + "</b>\n"
-    + "Очікують обробки: <b>" + Number(summary.currently_pending || 0) + "</b>\n"
-    + "Сума замовлень за 7 днів: <b>" + formatMoney(summary.revenue_7d || 0) + "</b>\n\n"
-    + "<b>Популярні товари за кліками:</b>\n" + topText;
+  const text = "📊 <b>АНАЛІТИКА VITRANO</b>\\n\\n"
+    + "Публікацій через бота: <b>" + published + "</b>\\n"
+    + "Кліків по кнопці за 7 днів: <b>" + clicks7d + "</b>\\n"
+    + "Замовлень за 7 днів: <b>" + Number(summary.orders_7d || 0) + "</b>\\n"
+    + "Очікують обробки: <b>" + Number(summary.currently_pending || 0) + "</b>\\n"
+    + "Сума замовлень за 7 днів: <b>" + formatMoney(summary.revenue_7d || 0) + "</b>\\n\\n"
+    + "<b>Замовлення за джерелом за 7 днів:</b>\\n" + sourceText + "\\n\\n"
+    + "<b>Популярні товари за кліками:</b>\\n" + topText;
   await sendMessage(env, chatId, text, null, { parse_mode: "HTML" });
 }
 
@@ -1540,8 +1552,10 @@ export default {
     if (request.method === "GET" && clickMatch) {
       const productId = clickMatch[1];
       const channel = url.searchParams.get("channel") === "marketmix" ? "marketmix" : "vitrano";
+      const productMeta = await env.STATE.get("product-name:" + productId, "json");
       const event = {
         productId: productId,
+        productName: productMeta && productMeta.name ? productMeta.name : "Товар",
         channel: channel,
         createdAt: new Date().toISOString()
       };
