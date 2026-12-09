@@ -602,20 +602,35 @@ async function sendOrderCard(env, chatId, order) {
 }
 
 async function notifyOrderAdmins(env, order) {
+  if (order && order.id) {
+    const marker = "order:notified:" + String(order.id);
+    if (await env.STATE.get(marker)) return true;
+  }
   const admins = await getAdmins(env);
   const recipients = new Set([String(env.ADMIN_ID)]);
   Object.keys(admins).forEach(function (id) {
     if (canRole(admins[id], "orders")) recipients.add(String(id));
   });
+  let activeRecipients = 0;
+  let delivered = false;
   for (const chatId of recipients) {
     try {
       const settings = await getNotificationPreferences(env, chatId);
       if (settings.orders === false) continue;
+      activeRecipients += 1;
       await sendOrderCard(env, chatId, order);
+      delivered = true;
     } catch (error) {
       console.error("Order notification failed for an admin:", error.message);
     }
   }
+  if (activeRecipients === 0 || delivered) {
+    if (order && order.id) {
+      await env.STATE.put("order:notified:" + String(order.id), "1", { expirationTtl: EVENT_TTL });
+    }
+    return true;
+  }
+  return false;
 }
 
 async function showOrders(env, chatId) {
@@ -851,6 +866,28 @@ async function checkCatalogChanges(env) {
   }
 }
 
+async function pollQueuedOrderEvents(env) {
+  const keys = await listKeys(env, "order:event:", 100);
+  for (const key of keys) {
+    const event = await env.STATE.get(key.name, "json");
+    if (!event || !event.order_id || !event.order_number) {
+      await env.STATE.delete(key.name);
+      continue;
+    }
+    const order = {
+      id: event.order_id,
+      order_number: event.order_number,
+      status: "new",
+      subtotal: event.subtotal,
+      created_at: event.created_at,
+      warehouse_name: event.warehouse || "",
+      items: Array.isArray(event.items) ? event.items : []
+    };
+    const processed = await notifyOrderAdmins(env, order);
+    if (processed) await env.STATE.delete(key.name);
+  }
+}
+
 async function pollNewOrders(env) {
   if (!env.CHANNEL_ID) return;
   let cursor = await env.STATE.get("orders:last-cursor");
@@ -862,9 +899,11 @@ async function pollNewOrders(env) {
   const data = await orderApiRequest(env, "GET", path);
   const orders = Array.isArray(data.orders) ? data.orders : [];
   if (!orders.length) return;
+  let allProcessed = true;
   for (const order of orders) {
-    await notifyOrderAdmins(env, order);
+    if (!(await notifyOrderAdmins(env, order))) allProcessed = false;
   }
+  if (!allProcessed) return;
   const latest = orders.reduce(function (value, item) {
     return String(item.created_at) > value ? String(item.created_at) : value;
   }, cursor);
@@ -1610,9 +1649,10 @@ export default {
   async scheduled(controller, env) {
     const config = await resolveSecrets(env);
     if (!config.BOT_TOKEN || !config.ADMIN_ID || !config.STATE) return;
+    await pollQueuedOrderEvents(config);
+    await pollNewOrders(config);
     await Promise.allSettled([
       processDueSchedules(config),
-      pollNewOrders(config),
       checkCatalogChanges(config)
     ]);
   }
