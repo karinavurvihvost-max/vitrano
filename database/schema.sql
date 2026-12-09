@@ -90,6 +90,10 @@ create table if not exists public.orders (
   delivery_cost numeric(12,2) check (delivery_cost is null or delivery_cost >= 0),
   customer_notes text,
   admin_notes text,
+  attribution_source text,
+  attribution_medium text,
+  attribution_campaign text,
+  attribution_landing_page text,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
@@ -152,6 +156,7 @@ create table if not exists public.audit_log (
 create index if not exists products_category_visible_idx on public.products(category_id, is_visible);
 create index if not exists supplier_offers_product_active_idx on public.supplier_offers(product_id, is_active, availability);
 create index if not exists orders_created_idx on public.orders(created_at desc);
+create index if not exists orders_attribution_created_idx on public.orders(attribution_source, created_at desc);
 create index if not exists orders_status_created_idx on public.orders(status, created_at desc);
 create index if not exists orders_customer_idx on public.orders(customer_id, created_at desc);
 create index if not exists order_items_order_idx on public.order_items(order_id);
