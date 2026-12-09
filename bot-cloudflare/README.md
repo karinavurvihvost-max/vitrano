@@ -25,7 +25,7 @@ After saving the values, open the Worker URL ending in `/setup` once. It registe
 ## Publishing
 
 1. Send `/start` or `/menu` to `@VITRANO_ua_Bot`.
-2. Use the main menu: catalogue, constructor, drafts, schedule, published posts, manual post, orders, analytics, notifications, and administrator access.
+2. Use the main menu: catalogue, constructor, drafts, schedule, published posts (including text editing and price/stock refresh), manual post, orders, analytics, notifications, and administrator access.
 3. Send `/post` and choose VITRANO or Market Mix.
 3. Choose the button color: blue, green, or red.
 4. Send a product photo with its complete caption (name, verified description, price and availability; maximum 1024 characters).
@@ -33,6 +33,6 @@ After saving the values, open the Worker URL ending in `/setup` once. It registe
 
 Direct commands `/post_vitrano` and `/post_marketmix` are also available and use the blue button style.
 
-The bot must be an administrator in each destination channel and have permission to publish messages. Session state, drafts, schedules, click events, notification preferences, order-event queue, and duplicate-update protection are stored in KV. Each administrator can turn order and catalogue alerts on or off independently. Order notifications are queued by the storefront after checkout and retried by the scheduled Worker. Order analytics include UTM source, medium, campaign, and landing page when available. The bot reads the live catalogue and existing order API; it does not change product, stock, or order data except for authorized status updates.
+The bot must be an administrator in each destination channel and have permission to publish messages. Session state, drafts, schedules, click events, notification preferences, order-event queue, and duplicate-update protection are stored in KV. Each administrator can turn order and catalogue alerts on or off independently. `/lang uk` and `/lang ru` set the language used for generated publication labels and system copy. Order notifications are queued by the storefront after checkout and retried by the scheduled Worker. Order analytics include UTM source, medium, campaign, and landing page when available. The bot reads the live catalogue and existing order API; it does not change product, stock, or order data except for authorized status updates.
 
 Telegram Bot API token and all configuration values are supplied at runtime; no secrets are stored in source control.
