@@ -39,6 +39,7 @@ let ALLOWED_ORIGIN = process.env.ALLOWED_ORIGIN || 'https://vitrano-storefront.p
 let ALLOWED_ORIGINS = new Set([ALLOWED_ORIGIN, 'https://vitrano-storefront.onrender.com', 'https://front.onrender.com']);
 let OPEN_ADMIN_ACCESS = process.env.OPEN_ADMIN_ACCESS === 'true';
 let ADMIN_API_TOKEN = process.env.ADMIN_API_TOKEN || '';
+let TELEGRAM_EVENTS = null;
 
 export function configureRuntime(config = {}) {
   if (typeof config.allowedOrigin === 'string' && config.allowedOrigin.startsWith('https://')) {
@@ -47,6 +48,7 @@ export function configureRuntime(config = {}) {
   }
   if (typeof config.adminApiToken === 'string') ADMIN_API_TOKEN = config.adminApiToken;
   if (typeof config.openAdminAccess === 'boolean') OPEN_ADMIN_ACCESS = config.openAdminAccess;
+  if (config.telegramEvents && typeof config.telegramEvents.put === 'function') TELEGRAM_EVENTS = config.telegramEvents;
 }
 
 const RATE_WINDOW_MS = 60_000, RATE_MAX = 12, requests = new Map();
@@ -729,6 +731,25 @@ async function handleRequest(req, res) {
             [order.id,o.product_id,o.id,o.product_name,o.product_sku,o.purchase_cost,o.effective_price,merged.get(id)]);
         }
         await client.query('COMMIT');
+        if (TELEGRAM_EVENTS) {
+          try {
+            const notification = {
+              type: 'new_order',
+              order_id: order.id,
+              order_number: order.order_number,
+              subtotal: Number(order.subtotal),
+              created_at: order.created_at,
+              warehouse: offers[0]?.supplier_name || '',
+              items: ids.map(id => {
+                const item = byId.get(id);
+                return { name: item?.product_name || 'Товар', quantity: merged.get(id) };
+              })
+            };
+            await TELEGRAM_EVENTS.put('order:event:' + order.id, JSON.stringify(notification), { expirationTtl: 60 * 60 * 24 * 30 });
+          } catch (eventError) {
+            console.error('Telegram order notification queue failed:', eventError.message);
+          }
+        }
         return json(res,201,{order:{id:order.id,order_number:order.order_number,status:order.status,subtotal:order.subtotal,created_at:order.created_at},message:'Замовлення прийнято. Очікуйте підтвердження наявності.'});
       } catch (e) { await client.query('ROLLBACK').catch(()=>{}); throw e; }
       finally { client.release(); }
