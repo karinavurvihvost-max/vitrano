@@ -84,13 +84,13 @@ function channelOptions(env) {
       channelId: env.CHANNEL_ID,
       channelName: "VITRANO",
       storeUrl: VITRANO_URL,
-      button: "🛍 Відкрити VITRANO"
+      button: "🛒 ЗАМОВИТИ"
     },
     "publish:marketmix": {
       channelId: env.MARKETMIX_CHANNEL_ID,
       channelName: "Market Mix",
       storeUrl: MARKETMIX_URL,
-      button: "🛒 Перейти в магазин"
+      button: "🛒 ЗАМОВИТИ"
     }
   };
 }
