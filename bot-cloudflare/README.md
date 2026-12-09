@@ -28,7 +28,7 @@ After saving the values, open the Worker URL ending in `/setup` once. It registe
 2. Send `/post` and choose VITRANO or Market Mix.
 3. Choose the button color: blue, green, or red.
 4. Send a product photo with its complete caption (name, verified description, price and availability; maximum 1024 characters).
-5. The bot publishes it to the chosen channel with the matching store URL button.
+5. The bot publishes it to the chosen channel with the matching store URL button labeled **🛒 ЗАМОВИТИ**.
 
 Direct commands `/post_vitrano` and `/post_marketmix` are also available and use the blue button style.
 
