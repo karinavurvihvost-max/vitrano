@@ -263,7 +263,8 @@ function imageList(product) {
   }).slice(0, 10);
 }
 
-function buildCatalogCaption(product, offer, template) {
+function buildCatalogCaption(product, offer, template, locale) {
+  const russian = locale === "ru";
   const name = escapeHtml(cleanText(product.name, 120));
   const description = escapeHtml(cleanText(product.description, 420));
   const category = Array.isArray(product.categories) && product.categories.length
@@ -273,31 +274,41 @@ function buildCatalogCaption(product, offer, template) {
   const price = activePromotionPrice(product, basePrice);
   const inPromo = price < basePrice;
   let label = "";
-  if (template === "promo") label = "🔥 <b>АКЦІЯ VITRANO</b>\n";
-  if (template === "new") label = "✨ <b>НОВИНКА</b>\n";
-  if (template === "set") label = "🎁 <b>НАБІР</b>\n";
+  if (template === "promo") label = russian ? "🔥 <b>АКЦИЯ VITRANO</b>\\n" : "🔥 <b>АКЦІЯ VITRANO</b>\\n";
+  if (template === "new") label = russian ? "✨ <b>НОВИНКА</b>\\n" : "✨ <b>НОВИНКА</b>\\n";
+  if (template === "set") label = russian ? "🎁 <b>НАБОР</b>\\n" : "🎁 <b>НАБІР</b>\\n";
   let priceLine = "💰 <b>" + formatMoney(price) + "</b>";
   if (inPromo || template === "promo") {
     priceLine = "💰 <s>" + formatMoney(basePrice) + "</s>  <b>" + formatMoney(price) + "</b>";
   }
+  const stockLabel = russian ? "В НАЛИЧИИ" : "В НАЯВНОСТІ";
+  const orderLabel = russian
+    ? "Заказ оформляется на сайте VITRANO."
+    : "Замовлення оформлюється на сайті VITRANO.";
   const parts = [
     label + "🛍 <b>" + name + "</b>",
     description,
     priceLine,
-    "✅ <b>В НАЯВНОСТІ</b> · " + escapeHtml(cleanText(offer.supplier_name || "Склад", 40))
+    "✅ <b>" + stockLabel + "</b> · " + escapeHtml(cleanText(offer.supplier_name || (russian ? "Склад" : "Склад"), 40))
   ];
-  if (category) parts.push("#VITRANO #" + category.replace(/[^\p{L}\p{N}_]+/gu, "_"));
-  parts.push("<i>Замовлення оформлюється на сайті VITRANO.</i>");
-  return parts.filter(Boolean).join("\n\n").slice(0, 1024);
+  if (category) parts.push("#VITRANO #" + category.replace(/[^\\p{L}\\p{N}_]+/gu, "_"));
+  parts.push("<i>" + orderLabel + "</i>");
+  return parts.filter(Boolean).join("\\n\\n").slice(0, 1024);
 }
 
-function buildManualCaption(caption, template) {
+function buildManualCaption(caption, template, locale) {
+  const russian = locale === "ru";
   const safeCaption = escapeHtml(cleanText(caption, 900));
-  const labels = {
+  const labels = russian ? {
     standard: "",
-    promo: "🔥 <b>АКЦІЯ</b>\n",
-    new: "✨ <b>НОВИНКА</b>\n",
-    set: "🎁 <b>НАБІР</b>\n"
+    promo: "🔥 <b>АКЦИЯ</b>\\n",
+    new: "✨ <b>НОВИНКА</b>\\n",
+    set: "🎁 <b>НАБОР</b>\\n"
+  } : {
+    standard: "",
+    promo: "🔥 <b>АКЦІЯ</b>\\n",
+    new: "✨ <b>НОВИНКА</b>\\n",
+    set: "🎁 <b>НАБІР</b>\\n"
   };
   return (labels[template] || "") + safeCaption;
 }
@@ -395,6 +406,7 @@ async function publishDraft(env, draftId) {
       messageId: publishedMessage.message_id,
       isGalleryButton: draft.gallery === true,
       template: draft.template,
+      locale: draft.locale || "uk",
       captionHtml: draft.captionHtml || draft.captionText || "",
       productName: draft.product ? draft.product.name : "Ручна публікація",
       createdAt: draft.publishedAt,
@@ -418,6 +430,7 @@ async function publishDraft(env, draftId) {
 
 async function saveCatalogDraft(env, userId, session, product, offer) {
   const images = imageList(product);
+  const locale = (await env.STATE.get("config:locale")) || "uk";
   const id = crypto.randomUUID();
   const draft = {
     id: id,
@@ -425,6 +438,7 @@ async function saveCatalogDraft(env, userId, session, product, offer) {
     channel: session.channel,
     channelId: session.channelId,
     template: session.template || "standard",
+    locale: locale,
     product: {
       id: product.id,
       sku: product.sku,
@@ -443,7 +457,7 @@ async function saveCatalogDraft(env, userId, session, product, offer) {
       availability: offer.availability
     },
     images: images,
-    captionHtml: buildCatalogCaption(product, offer, session.template || "standard"),
+    captionHtml: buildCatalogCaption(product, offer, session.template || "standard", locale),
     captionText: "",
     status: "draft",
     gallery: false,
@@ -534,6 +548,7 @@ async function createManualDraft(env, userId, session, message) {
     await sendMessage(env, message.chat.id, "Надішліть фото товару з описом у підписі до фотографії.");
     return;
   }
+  const locale = (await env.STATE.get("config:locale")) || "uk";
   const id = crypto.randomUUID();
   const draft = {
     id: id,
@@ -541,9 +556,10 @@ async function createManualDraft(env, userId, session, message) {
     channel: session.channel,
     channelId: session.channelId,
     template: session.template || "standard",
+    locale: locale,
     photoFileId: photos[photos.length - 1].file_id,
     captionText: caption,
-    captionHtml: buildManualCaption(caption, session.template || "standard"),
+    captionHtml: buildManualCaption(caption, session.template || "standard", locale),
     parseMode: "HTML",
     images: [],
     gallery: false,
@@ -800,10 +816,12 @@ async function replacePublishedCaption(env, draftId, nextCaptionText) {
 async function updatePublishedPost(env, record, product, offer) {
   const available = offer.availability === "available";
   const nextPrice = activePromotionPrice(product, Number(offer.retail_price));
-  const caption = buildCatalogCaption(product, offer, record.template);
+  const caption = buildCatalogCaption(product, offer, record.template, record.locale || "uk");
   let nextCaption = caption;
   if (!available) {
-    nextCaption = caption.replace("✅ <b>В НАЯВНОСТІ</b>", "⛔ <b>НЕМАЄ В НАЯВНОСТІ</b>");
+    nextCaption = record.locale === "ru"
+      ? caption.replace("✅ <b>В НАЛИЧИИ</b>", "⛔ <b>НЕТ В НАЛИЧИИ</b>")
+      : caption.replace("✅ <b>В НАЯВНОСТІ</b>", "⛔ <b>НЕМАЄ В НАЯВНОСТІ</b>");
     nextCaption = nextCaption.slice(0, 1024);
   }
   if (record.isGalleryButton) {
