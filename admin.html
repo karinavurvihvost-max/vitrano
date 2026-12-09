@@ -273,6 +273,16 @@ body.light-mode td,body.light-mode th{border-color:#e0e8f2!important}
 .editor-dialog{max-height:calc(100dvh - 20px - env(safe-area-inset-top) - env(safe-area-inset-bottom))!important;overscroll-behavior:contain!important}
 .editor-actions{position:sticky!important;bottom:0!important;z-index:20!important;padding-bottom:calc(12px + env(safe-area-inset-bottom))!important}
 .mobile-dock{z-index:100002!important}
+
+/* Hide the fixed bottom navigation while any modal editor is open.
+   This prevents it from covering form controls and the Save button on mobile. */
+@media(max-width:600px){
+ body:has(#productEditor:not(.hidden)) .mobile-dock,
+ body:has(#productEditor:not(.hidden)) .tabs.show-all{display:none!important}
+ #productEditor:not(.hidden){z-index:100010!important}
+ #productEditor:not(.hidden) .editor-dialog{padding-bottom:calc(18px + env(safe-area-inset-bottom))!important}
+ #productEditor:not(.hidden) .editor-actions{position:sticky!important;bottom:0!important;z-index:30!important;padding-bottom:calc(14px + env(safe-area-inset-bottom))!important}
+}
 </style><main><header><div class="brand-wrap"><div class="brand">VITRANO</div><div class="muted">ADMIN CONTROL CENTER</div></div><div class="header-actions"><button type="button" id="notificationToggle" class="icon-action" aria-label="Сповіщення">🔔<span id="notificationBadge" class="notification-badge hidden">0</span></button><button type="button" id="themeToggle" class="icon-action" aria-label="Змінити тему">☼</button><a href="/" class="store-link">До магазину ↗</a></div></header><aside id="notificationPanel" class="notification-panel hidden" aria-live="polite"><div class="notification-head"><strong>Центр сповіщень</strong><button type="button" id="notificationClose" class="icon-action" aria-label="Закрити">×</button></div><div id="notificationList"></div></aside>
 
 <section id="app"><div class="card"><div class="row"><h1>Панель керування</h1><button id="refresh" class="primary">Оновити</button><button id="logout">Вийти</button></div><div class="stats" id="stats"></div>
