@@ -360,6 +360,21 @@ body.light-mode .manual-sale-history-card{background:#fff!important;border-color
 body.light-mode .manual-sale-history-card .sale-meta{color:#71839d!important}
 body.light-mode .manual-sale-history-card .sale-profit{color:#087447!important}
 body.light-mode .manual-sale-row .ms-remove{background:#fff1f1!important;color:#a33!important;border-color:#f4d4d4!important}
+
+.manual-sale-row .ms-product{grid-column:1/-1}
+.ms-product-cards{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;max-height:360px;overflow:auto;padding:2px}
+.ms-product-card{display:flex;flex-direction:column;align-items:flex-start;gap:4px;text-align:left;min-width:0;padding:11px;border:1px solid #3b4b65;border-radius:12px;background:#0d1727;color:#f1f5fc;cursor:pointer}
+.ms-product-card strong{font-size:13px;line-height:1.35;overflow-wrap:anywhere}
+.ms-product-card small{font-size:11px;color:#9eacc2;overflow-wrap:anywhere}
+.ms-product-card span{font-size:11px;color:#b5c3d8}
+.ms-product-card.selected{border:2px solid #8b7cff;background:#202d48;box-shadow:0 0 0 2px #8b7cff22}
+.ms-no-products{grid-column:1/-1;padding:14px;color:#9eacc2;text-align:center}
+.manual-sale-row .ms-warehouse{grid-column:1/-1}
+@media(max-width:600px){.ms-product-cards{grid-template-columns:1fr 1fr;max-height:300px}}
+body.light-mode .ms-product-card{background:#fff;color:#17253a;border-color:#d6e0ec}
+body.light-mode .ms-product-card small,body.light-mode .ms-product-card span{color:#63748b}
+body.light-mode .ms-product-card.selected{background:#f0edff;border-color:#7564e8}
+
 </style><main><header><div class="brand-wrap"><div class="brand">VITRANO</div><div class="muted">ADMIN CONTROL CENTER</div></div><div class="header-actions"><button type="button" id="notificationToggle" class="icon-action" aria-label="Сповіщення">🔔<span id="notificationBadge" class="notification-badge hidden">0</span></button><button type="button" id="themeToggle" class="icon-action" aria-label="Змінити тему">☼</button><a href="/" class="store-link">До магазину ↗</a></div></header><aside id="notificationPanel" class="notification-panel hidden" aria-live="polite"><div class="notification-head"><strong>Центр сповіщень</strong><button type="button" id="notificationClose" class="icon-action" aria-label="Закрити">×</button></div><div id="notificationList"></div></aside>
 
 <section id="app"><div class="card"><div class="row"><h1>Панель керування</h1><button id="refresh" class="primary">Оновити</button><button id="logout">Вийти</button></div><div class="stats" id="stats"></div>
@@ -549,32 +564,59 @@ function manualSaleOfferForRow(row){
 function manualSaleAddRow(){
  const box=$('#manualSaleItems');if(!box)return;
  const id=++manualSaleRowSeq;
- const productOptions=manualSaleCatalog.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.name)+(p.sku?' · '+esc(p.sku):'')+'</option>').join('');
  box.insertAdjacentHTML('beforeend','<div class="manual-sale-row" data-manual-row="'+id+'">'+
-  '<label class="ms-product">Товар<select data-field="product" onchange="manualSaleProductChanged('+id+')"><option value="">Оберіть товар</option>'+productOptions+'</select></label>'+
-  '<label class="ms-warehouse">Склад<select data-field="offer" onchange="manualSaleOfferChanged('+id+')"><option value="">Спочатку товар</option></select></label>'+
+  '<label class="ms-product">Товар <input data-field="product-search" type="search" placeholder="Знайти товар..." oninput="manualSaleFilterCards('+id+')"></label>'+
+  '<input data-field="product" type="hidden" value="">'+
+  '<div class="ms-product-cards" data-field="product-cards">'+manualSaleProductCards('')+'</div>'+
+  '<label class="ms-warehouse">Склад<select data-field="offer" onchange="manualSaleOfferChanged('+id+')" disabled><option value="">Спочатку оберіть товар</option></select></label>'+
   '<label>Кількість<input data-field="quantity" type="number" min="1" step="1" value="1" oninput="manualSaleTotals()"></label>'+
   '<label>Ціна продажу, грн<input data-field="price" type="number" min="0" step="0.01" placeholder="Авто" oninput="manualSaleTotals()"></label>'+
-  '<div class="ms-cost" data-field="cost-info">Собівартість буде взята зі складу.</div>'+
+  '<div class="ms-cost" data-field="cost-info">Виберіть товар із повного каталогу.</div>'+
   '<button type="button" class="ms-remove" onclick="manualSaleRemoveRow('+id+')">Видалити позицію</button></div>');
- const row=box.querySelector('[data-manual-row="'+id+'"]');
- const first=row.querySelector('[data-field="product"]');if(first&&first.options.length>1){first.selectedIndex=1;manualSaleProductChanged(id)}
  manualSaleTotals();
+}
+function manualSaleProductCards(filter){
+ const needle=String(filter||'').trim().toLocaleLowerCase('uk');
+ const items=manualSaleCatalog.filter(p=>!needle||(String(p.name||'')+' '+String(p.sku||'')).toLocaleLowerCase('uk').includes(needle));
+ if(!items.length)return '<div class="ms-no-products">Товарів за цим запитом не знайдено.</div>';
+ return items.map(p=>{
+  const offers=p.offers||[];
+  const active=offers.filter(o=>o.offer_active!==false&&o.supplier_active!==false).length;
+  const status=offers.length?(active?'Є складська картка':'Неактивна складська картка'):'Немає складської картки';
+  return '<button type="button" class="ms-product-card" data-product-card="'+esc(p.id)+'" onclick="manualSaleChooseProduct(this)">'+
+   '<strong>'+esc(p.name)+'</strong>'+(p.sku?'<small>'+esc(p.sku)+'</small>':'')+
+   '<span>'+status+'</span></button>';
+ }).join('');
+}
+function manualSaleFilterCards(id){
+ const row=document.querySelector('[data-manual-row="'+id+'"]');if(!row)return;
+ row.querySelector('[data-field="product-cards"]').innerHTML=manualSaleProductCards(row.querySelector('[data-field="product-search"]').value);
+}
+function manualSaleChooseProduct(card){
+ const row=card.closest('[data-manual-row]');if(!row)return;
+ row.querySelector('[data-field="product"]').value=card.dataset.productCard;
+ row.querySelectorAll('.ms-product-card').forEach(el=>el.classList.toggle('selected',el===card));
+ const id=Number(row.dataset.manualRow);
+ manualSaleProductChanged(id);
 }
 function manualSaleProductChanged(id){
  const row=document.querySelector('[data-manual-row="'+id+'"]');if(!row)return;
  const product=manualSaleCatalog.find(p=>String(p.id)===String(row.querySelector('[data-field="product"]').value));
  const select=row.querySelector('[data-field="offer"]');
  const offers=product?.offers||[];
- select.innerHTML=offers.map(o=>'<option value="'+esc(o.offer_id)+'">'+esc(o.warehouse_name)+' · закупка '+(o.purchase_cost==null?'не задана':money(o.purchase_cost))+'</option>').join('')||'<option value="">Немає складських пропозицій</option>';
+ row.querySelector('[data-field="product-cards"]').querySelectorAll('.ms-product-card').forEach(card=>card.classList.toggle('selected',card.dataset.productCard===String(product?.id||'')));
+ select.innerHTML=offers.map(o=>{
+  const state=o.offer_active===false||o.supplier_active===false?' · неактивна':(o.availability==='available'?' · є в наявності':' · немає в наявності');
+  return '<option value="'+esc(o.offer_id)+'">'+esc(o.warehouse_name||'Склад не визначений')+state+' · закупка '+(o.purchase_cost==null?'не задана':money(o.purchase_cost))+'</option>';
+ }).join('')||'<option value="">Для товару ще не створена складська картка</option>';
  select.disabled=!offers.length;
- if(offers.length)manualSaleOfferChanged(id);else{row.querySelector('[data-field="price"]').value='';row.querySelector('[data-field="cost-info"]').textContent='Для цього товару немає активної пропозиції на складі.';manualSaleTotals()}
+ if(offers.length)manualSaleOfferChanged(id);else{row.querySelector('[data-field="price"]').value='';row.querySelector('[data-field="cost-info"]').textContent='Товар показаний у каталозі, але складську пропозицію ще не створено. Додайте її в картці товару.';manualSaleTotals()}
 }
 function manualSaleOfferChanged(id){
  const row=document.querySelector('[data-manual-row="'+id+'"]');if(!row)return;
  const offer=manualSaleOfferForRow(row);
  row.querySelector('[data-field="price"]').value=offer&&offer.retail_price!=null?Number(offer.retail_price):'';
- row.querySelector('[data-field="cost-info"]').textContent=!offer?'Оберіть склад.':('Закупівельна ціна: '+(offer.purchase_cost==null?'НЕ ЗАДАНА':money(offer.purchase_cost))+' · '+(offer.availability||''));
+ row.querySelector('[data-field="cost-info"]').textContent=!offer?'Оберіть склад.':('Закупівельна ціна: '+(offer.purchase_cost==null?'НЕ ЗАДАНА':money(offer.purchase_cost))+' · '+(offer.availability==='available'?'є в наявності':'немає в наявності')+(offer.offer_active===false||offer.supplier_active===false?' · складська картка неактивна':''));
  manualSaleTotals();
 }
 function manualSaleRemoveRow(id){
