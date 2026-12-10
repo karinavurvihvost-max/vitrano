@@ -334,6 +334,32 @@ body.light-mode .workspace-back{background:#f1f5fb!important;color:#25364c!impor
 .manual-sale-history-card .sale-profit{color:#087447;font-weight:850}
 @media(max-width:850px){.manual-sales-layout{grid-template-columns:1fr}}
 @media(max-width:600px){.manual-sale-row{grid-template-columns:1fr 1fr}.manual-sale-row .ms-product,.manual-sale-row .ms-warehouse{grid-column:1/-1}.manual-sale-row .ms-cost{grid-column:1/-1}.manual-sale-row .ms-remove{grid-column:1/-1}.manual-sale-totals{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* Manual sales workspace: readable contrast in both themes */
+.manual-sale-form,.manual-sale-history{background:linear-gradient(145deg,#172338,#111b2b)!important;border:1px solid #34445f!important;color:#e8eef9!important;box-shadow:0 14px 34px #0003}
+.manual-sale-form h3,.manual-sale-history h3,.manual-sale-form label,.manual-sale-row label{color:#e8eef9!important}
+.manual-sale-form .muted,.manual-sale-history .muted{color:#a9b6ca!important}
+.manual-sale-row{background:#1b2940!important;border-color:#35445f!important}
+.manual-sale-row .ms-cost{color:#b7c4d8!important}
+.manual-sale-row input,.manual-sale-row select,.manual-sale-form input,.manual-sale-form select,.manual-sale-form textarea{background:#0d1727!important;color:#f1f5fc!important;border-color:#3b4b65!important}
+.manual-sale-row input::placeholder,.manual-sale-form input::placeholder,.manual-sale-form textarea::placeholder{color:#8999b2!important}
+.manual-sale-total{background:#202d43!important;border-color:#3a4b66!important}
+.manual-sale-total small{color:#aebbd0!important}.manual-sale-total b{color:#f1f5fc!important}
+.manual-sale-history-card{background:#1b2940!important;border-color:#35445f!important;color:#e8eef9!important}
+.manual-sale-history-card .sale-meta{color:#a9b6ca!important}
+.manual-sale-history-card .sale-profit{color:#57d8aa!important}
+.manual-sale-row .ms-remove{background:#482a35!important;color:#ffc1ca!important;border-color:#74414e!important}
+body.light-mode .manual-sale-form,body.light-mode .manual-sale-history{background:#fff!important;border-color:#dfe8f2!important;color:#17253a!important}
+body.light-mode .manual-sale-form h3,body.light-mode .manual-sale-history h3,body.light-mode .manual-sale-form label,body.light-mode .manual-sale-row label{color:#17253a!important}
+body.light-mode .manual-sale-form .muted,body.light-mode .manual-sale-history .muted{color:#63748b!important}
+body.light-mode .manual-sale-row{background:#f7faff!important;border-color:#e0e9f7!important}
+body.light-mode .manual-sale-row .ms-cost{color:#60758f!important}
+body.light-mode .manual-sale-row input,body.light-mode .manual-sale-row select,body.light-mode .manual-sale-form input,body.light-mode .manual-sale-form select,body.light-mode .manual-sale-form textarea{background:#fff!important;color:#17253a!important;border-color:#d6e0ec!important}
+body.light-mode .manual-sale-total{background:#f5f8ff!important;border-color:#dfe9f7!important}
+body.light-mode .manual-sale-total small{color:#6f829a!important}body.light-mode .manual-sale-total b{color:#17253a!important}
+body.light-mode .manual-sale-history-card{background:#fff!important;border-color:#dfe9f7!important;color:#17253a!important}
+body.light-mode .manual-sale-history-card .sale-meta{color:#71839d!important}
+body.light-mode .manual-sale-history-card .sale-profit{color:#087447!important}
+body.light-mode .manual-sale-row .ms-remove{background:#fff1f1!important;color:#a33!important;border-color:#f4d4d4!important}
 </style><main><header><div class="brand-wrap"><div class="brand">VITRANO</div><div class="muted">ADMIN CONTROL CENTER</div></div><div class="header-actions"><button type="button" id="notificationToggle" class="icon-action" aria-label="Сповіщення">🔔<span id="notificationBadge" class="notification-badge hidden">0</span></button><button type="button" id="themeToggle" class="icon-action" aria-label="Змінити тему">☼</button><a href="/" class="store-link">До магазину ↗</a></div></header><aside id="notificationPanel" class="notification-panel hidden" aria-live="polite"><div class="notification-head"><strong>Центр сповіщень</strong><button type="button" id="notificationClose" class="icon-action" aria-label="Закрити">×</button></div><div id="notificationList"></div></aside>
 
 <section id="app"><div class="card"><div class="row"><h1>Панель керування</h1><button id="refresh" class="primary">Оновити</button><button id="logout">Вийти</button></div><div class="stats" id="stats"></div>
