@@ -1020,10 +1020,1213 @@ async function handleRequest(req, res) {
         const {rows}=await pool.query(`
           select p.id,p.sku,p.name,
             coalesce(json_agg(json_build_object('offer_id',o.id,'warehouse_id',s.id,'warehouse_name',s.name,
-              'retail_price',o.retail_price,'purchase_cost',o.purchase_cost,'availability',o.availability,'supplier_active',s.is_active)
+              'retail_price',o.retail_price,'purchase_cost',o.purchase_cost,'availability',o.availability,
+              'offer_active',o.is_active,'supplier_active',s.is_active)
               order by s.name) filter(where o.id is not null),'[]'::json) as offers
-          from products p join supplier_offers o on o.product_id=p.id and o.is_active=true
-          join suppliers s on s.id=o.supplier_id and s.name ~ '^Склад [0-9]+$'
+          from products p
+          left join supplier_offers o on o.product_id=p.id
+          left join suppliers s on s.id=o.supplier_id and s.name ~ '^Склад [0-9]+
+        `);
+        return json(res,200,{products:rows});
+      }
+      if (url.pathname === '/api/admin/manual-sales' && req.method === 'GET') {
+        await ensureManualSalesSchema();
+        const {rows}=await pool.query(`
+          select m.id,m.sale_number,m.source,m.source_other,m.customer_name,m.notes,m.expenses,m.status,m.created_at,
+            coalesce(sum(i.unit_price*i.quantity),0)::numeric(12,2) as gross_sales,
+            coalesce(sum(i.purchase_cost_snapshot*i.quantity),0)::numeric(12,2) as recorded_cost,
+            coalesce(sum((i.unit_price-i.purchase_cost_snapshot)*i.quantity)-m.expenses,0)::numeric(12,2) as profit,
+            coalesce(json_agg(json_build_object('product_name',i.product_name_snapshot,'warehouse_name',i.warehouse_name_snapshot,
+              'quantity',i.quantity,'unit_price',i.unit_price,'purchase_cost',i.purchase_cost_snapshot,
+              'line_total',i.line_total,'line_profit',(i.unit_price-i.purchase_cost_snapshot)*i.quantity)
+              order by i.id) filter(where i.id is not null),'[]'::json) as items
+          from manual_sales m left join manual_sale_items i on i.sale_id=m.id
+          group by m.id order by m.created_at desc limit 300
+        `);
+        return json(res,200,{sales:rows,count:rows.length});
+      }
+      if (url.pathname === '/api/admin/manual-sales' && req.method === 'POST') {
+        await ensureManualSalesSchema();
+        const b=await readBody(req);
+        const allowedSources=['OLX','Facebook','TikTok','Prom.ua','Instagram','Telegram','Viber / WhatsApp','Особистий продаж','Інше'];
+        const source=safeString(b.source,80), sourceOther=safeString(b.source_other,100);
+        const customer=safeString(b.customer_name,160), notes=safeString(b.notes,1200);
+        const expenses=b.expenses==null||b.expenses===''?0:Number(b.expenses);
+        const items=Array.isArray(b.items)?b.items:[];
+        if(!allowedSources.includes(source)) return json(res,400,{error:'Оберіть джерело продажу зі списку.'});
+        if(source==='Інше'&&!sourceOther) return json(res,400,{error:'Вкажіть назву іншого джерела.'});
+        if(!Number.isFinite(expenses)||expenses<0||expenses>10000000) return json(res,400,{error:'Перевірте суму додаткових витрат.'});
+        if(!items.length||items.length>100) return json(res,400,{error:'Додайте щонайменше одну позицію.'});
+        const normalized=[];
+        for(const item of items){
+          const offerId=safeString(item.offer_id,50), quantity=Number(item.quantity);
+          const unitPrice=item.unit_price==null||item.unit_price===''?null:Number(item.unit_price);
+          if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(offerId)||
+            !Number.isInteger(quantity)||quantity<1||quantity>10000||
+            (unitPrice!==null&&(!Number.isFinite(unitPrice)||unitPrice<0||unitPrice>10000000)))
+            return json(res,400,{error:'Перевірте товар, склад, кількість та ціну продажу в кожній позиції.'});
+          normalized.push({offerId,quantity,unitPrice});
+        }
+        const offerIds=[...new Set(normalized.map(x=>x.offerId))], client=await pool.connect();
+        try {
+          await client.query('BEGIN');
+          const {rows:offers}=await client.query(`
+            select o.id,o.product_id,o.supplier_id,o.retail_price,o.purchase_cost,p.name as product_name,s.name as warehouse_name
+            from supplier_offers o join products p on p.id=o.product_id join suppliers s on s.id=o.supplier_id
+            where o.id=any($1::uuid[]) and s.name ~ '^Склад [0-9]+
+          `,[offerIds]);
+          const byId=new Map(offers.map(x=>[String(x.id),x]));
+          if(offers.length!==offerIds.length) throw Object.assign(new Error('Одна з вибраних складських пропозицій більше недоступна. Оновіть форму.'),{status:409});
+          const prepared=[]; let gross=0,cost=0;
+          for(const item of normalized){
+            const offer=byId.get(item.offerId);
+            if(offer.purchase_cost===null) throw Object.assign(new Error('Для товару «'+offer.product_name+'» на складі «'+offer.warehouse_name+'» не задано закупівельну ціну. Спочатку заповніть собівартість у картці товару.'),{status:400});
+            const purchaseCost=Number(offer.purchase_cost);
+            const unitPrice=item.unitPrice===null?(offer.retail_price===null?null:Number(offer.retail_price)):item.unitPrice;
+            if(unitPrice===null||!Number.isFinite(unitPrice)||unitPrice<0) throw Object.assign(new Error('Для товару «'+offer.product_name+'» вкажіть ціну продажу.'),{status:400});
+            gross+=unitPrice*item.quantity; cost+=purchaseCost*item.quantity;
+            prepared.push({offer,quantity:item.quantity,unitPrice,purchaseCost});
+          }
+          const {rows:sales}=await client.query('insert into manual_sales(source,source_other,customer_name,notes,expenses,status) values($1,$2,$3,$4,$5,$6) returning id,sale_number,created_at',
+            [source,source==='Інше'?sourceOther:null,customer,notes,expenses,'completed']);
+          const sale=sales[0];
+          for(const item of prepared){
+            await client.query('insert into manual_sale_items(sale_id,product_id,offer_id,supplier_id,product_name_snapshot,warehouse_name_snapshot,purchase_cost_snapshot,unit_price,quantity) values($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+              [sale.id,item.offer.product_id,item.offer.id,item.offer.supplier_id,item.offer.product_name,item.offer.warehouse_name,item.purchaseCost,item.unitPrice,item.quantity]);
+          }
+          const profit=Number((gross-cost-expenses).toFixed(2));
+          await client.query('insert into audit_log(action,entity_type,entity_id,details) values($1,$2,$3,$4)',
+            ['manual_sale.create','manual_sale',sale.id,JSON.stringify({source,source_other:source==='Інше'?sourceOther:null,items:prepared.length,gross_sales:Number(gross.toFixed(2)),recorded_cost:Number(cost.toFixed(2)),expenses,profit})]);
+          await client.query('COMMIT');
+          return json(res,201,{sale:{id:sale.id,sale_number:sale.sale_number,source,source_other:source==='Інше'?sourceOther:null,gross_sales:Number(gross.toFixed(2)),recorded_cost:Number(cost.toFixed(2)),expenses,profit,created_at:sale.created_at},message:'Ручний продаж збережено та включено до загальної фінансової статистики.'});
+        } catch(e) { await client.query('ROLLBACK').catch(()=>{}); throw e; }
+        finally { client.release(); }
+      }
+      if (req.method === 'GET' && url.pathname === '/api/admin/orders/archive') {
+        const {rows}=await pool.query(`select o.*,s.name as supplier_name,coalesce((select json_agg(json_build_object('name',i.product_name_snapshot,'quantity',i.quantity,'unit_price',i.unit_price,'line_total',i.line_total)) from order_items i where i.order_id=o.id),'[]'::json) as items from orders o left join suppliers s on s.id=o.supplier_id where o.archived_at is not null order by o.created_at desc limit 1000`);
+        return json(res,200,{orders:rows,count:rows.length});
+      }
+      if (req.method === 'GET' && url.pathname === '/api/admin/orders') {
+        const {rows}=await pool.query(`select o.*,s.name as supplier_name,coalesce((select json_agg(json_build_object('name',i.product_name_snapshot,'quantity',i.quantity,'unit_price',i.unit_price,'line_total',i.line_total)) from order_items i where i.order_id=o.id),'[]'::json) as items from orders o left join suppliers s on s.id=o.supplier_id where o.archived_at is null order by o.created_at desc limit 300`);
+        return json(res,200,{orders:rows});
+      }
+      if (req.method === 'POST' && url.pathname === '/api/admin/suppliers/visibility') {
+        const b=await readBody(req), name=safeString(b.name,100), visible=b.visible===true;
+        if(!['Склад 1','Склад 2'].includes(name)) return json(res,400,{error:'Доступні лише Склад 1 та Склад 2.'});
+        const result=await pool.query('update suppliers set is_active=$1 where name=$2 returning id,name,is_active,min_order_items',[visible,name]);
+        if(!result.rowCount) return json(res,404,{error:'Склад не знайдено в налаштуваннях.'});
+        return json(res,200,{supplier:result.rows[0],message:visible?'Склад знову показується покупцям.':'Склад приховано від покупців.'});
+      }
+      if (req.method === 'POST' && url.pathname === '/api/admin/suppliers/create') {
+        const b=await readBody(req), name=safeString(b.name,100), min=Math.floor(Number(b.min_order_items));
+        if(!['Склад 1','Склад 2'].includes(name)||!Number.isInteger(min)||min<1||min>100) return json(res,400,{error:'Налаштовувати можна лише Склад 1 та Склад 2. Мінімум — від 1 до 100 товарів.'});
+        let existing=await pool.query('select id from suppliers where name=$1 order by created_at limit 1',[name]);
+        let result;
+        if(existing.rowCount) result=await pool.query('update suppliers set min_order_items=$1,updated_at=now() where id=$2 returning id,name,is_active,min_order_items',[min,existing.rows[0].id]);
+        else result=await pool.query('insert into suppliers(name,is_active,min_order_items) values($1,false,$2) returning id,name,is_active,min_order_items',[name,min]);
+        return json(res,200,{supplier:result.rows[0],message:'Налаштування складу збережено. Увімкніть його, коли асортимент буде готовий.'});
+      }
+      if (req.method === 'POST' && url.pathname === '/api/admin/suppliers/offers') {
+        const b=await readBody(req), productId=safeString(b.product_id,50), name=safeString(b.warehouse_name,100), price=Number(b.retail_price), cost=b.purchase_cost==null||b.purchase_cost===''?null:Number(b.purchase_cost), availability=['available','check','unavailable'].includes(b.availability)?b.availability:'check';
+        if(!['Склад 1','Склад 2'].includes(name)||!productId||!Number.isFinite(price)||price<=0||(cost!==null&&(!Number.isFinite(cost)||cost<0))) return json(res,400,{error:'Доступні лише Склад 1 та Склад 2. Перевірте товар, ціну продажу та собівартість.'});
+        const supplier=await pool.query('select id,name from suppliers where name=$1 order by created_at limit 1',[name]);
+        if(!supplier.rowCount) return json(res,404,{error:'Спочатку створіть склад.'});
+        const product=await pool.query('select id,name from products where id=$1',[productId]);
+        if(!product.rowCount) return json(res,404,{error:'Існуючий товар не знайдено.'});
+        const offer=await pool.query("insert into supplier_offers(product_id,supplier_id,purchase_cost,retail_price,availability,is_active) values($1,$2,$3,$4,$5,true) on conflict(product_id,supplier_id) do update set purchase_cost=excluded.purchase_cost,retail_price=excluded.retail_price,availability=excluded.availability,is_active=true,updated_at=now() returning id,product_id,supplier_id,retail_price,purchase_cost,availability,is_active",[productId,supplier.rows[0].id,cost,price,availability]);
+        await pool.query('insert into audit_log(action,entity_type,entity_id,details) values($1,$2,$3,$4)',['warehouse.offer.assign','product',productId,JSON.stringify({warehouse:name,offer_id:offer.rows[0].id})]);
+        return json(res,200,{offer:offer.rows[0],product:product.rows[0],warehouse_name:name,message:'Існуючий товар додано на '+name+' без створення дублікату.'});
+      }
+      if (req.method === 'GET' && url.pathname === '/api/admin/suppliers') {
+        const {rows}=await pool.query("select id,name,contact_name,phone,messenger,is_active,notes,min_order_items,created_at from suppliers where name <> 'Склад 3' order by created_at desc");
+        return json(res,200,{suppliers:rows});
+      }
+      if (req.method === 'POST' && url.pathname === '/api/admin/products') {
+        const b=await readBody(req), name=safeString(b.name,180), category=safeString(b.category,100), categoryNames=Array.isArray(b.categories)&&b.categories.length?b.categories:[category], mode=safeString(b.supplier_mode,40);
+        const price1=b.price_1==null||b.price_1===''?null:Number(b.price_1), price2=b.price_2==null||b.price_2===''?null:Number(b.price_2);
+        const cost1=b.purchase_cost_1===''||b.purchase_cost_1==null?null:Number(b.purchase_cost_1), cost2=b.purchase_cost_2===''||b.purchase_cost_2==null?null:Number(b.purchase_cost_2), cost=b.purchase_cost===''||b.purchase_cost==null?null:Number(b.purchase_cost);
+        const warehouseModes={'Склад 1':['Склад 1'],'Склад 2':['Склад 2'],'both':['Склад 1','Склад 2']};
+        const warehouses=warehouseModes[mode]||[];
+        const prices={'Склад 1':price1,'Склад 2':price2};
+        const costs={'Склад 1':(cost1===null?cost:cost1),'Склад 2':(cost2===null?cost:cost2)};
+        if(name.length<2||!categoryNames.some(x=>safeString(x,100))||!warehouses.length||warehouses.some(w=>!Number.isFinite(prices[w])||prices[w]<=0)||(cost!==null&&(!Number.isFinite(cost)||cost<0))||warehouses.some(w=>costs[w]!==null&&(!Number.isFinite(costs[w])||costs[w]<0))) return json(res,400,{error:'Перевірте назву, склад, ціну продажу та собівартість для кожного обраного складу.'});
+        const slug=(safeString(b.slug,180)||name).toLowerCase().normalize('NFKD').replace(/[^a-z0-9а-яіїєґ]+/gi,'-').replace(/^-|-$/g,'').slice(0,170)+'-'+Date.now().toString(36);
+        const client=await pool.connect();
+        try {
+          await client.query('BEGIN');
+          const categoryIds=await resolveProductCategoryIds(client,categoryNames); const cat={rows:[{id:categoryIds[0]}]};
+          const p=await client.query('insert into products(sku,name,slug,description,category_id,image_urls,main_image_url,is_visible) values($1,$2,$3,$4,$5,$6,$7,$8) returning id',
+            [safeString(b.sku,80)||null,name,slug,safeString(b.description,3000),cat.rows[0].id,Array.isArray(b.image_urls)?b.image_urls.filter(x=>typeof x==='string'&&/^https:\/\//.test(x)).slice(0,8):[],(typeof b.main_image_url==='string' && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(b.main_image_url) && b.main_image_url.length<=1500000 ? b.main_image_url : safeString(b.main_image_url,1000))||null,b.is_visible===true]);
+          for (const categoryId of categoryIds) await client.query('insert into product_categories(product_id,category_id) values($1,$2) on conflict do nothing',[p.rows[0].id,categoryId]);
+          for (const warehouse of warehouses) {
+            let sup=await client.query('select id from suppliers where name=$1 order by created_at limit 1',[warehouse]);
+            if(!sup.rows.length) sup=await client.query('insert into suppliers(name) values($1) returning id',[warehouse]);
+            const price=prices[warehouse], offerCost=costs[warehouse];
+            const offer=await client.query('insert into supplier_offers(product_id,supplier_id,purchase_cost,retail_price,availability,is_active) values($1,$2,$3,$4,$5,true) returning id',
+              [p.rows[0].id,sup.rows[0].id,offerCost,price,['available','check','unavailable'].includes(b.availability)?b.availability:'check']);
+            if (b.markup_type && ['amount','percent'].includes(b.markup_type) && Number.isFinite(Number(b.markup_value)) && Number(b.markup_value)>=0) {
+              await client.query("update products set characteristics=coalesce(characteristics,'{}'::jsonb)||jsonb_build_object('vitrano_markup',coalesce(characteristics->'vitrano_markup','{}'::jsonb)||jsonb_build_object($1::text,jsonb_build_object('type',$2::text,'value',$3::numeric))) where id=$4",
+                [offer.rows[0].id,b.markup_type,Number(b.markup_value),p.rows[0].id]);
+            }
+          }
+          await client.query('insert into audit_log(action,entity_type,entity_id,details) values($1,$2,$3,$4)', ['product.create','product',p.rows[0].id,JSON.stringify({name})]);
+          await client.query('COMMIT');
+          return json(res,201,{id:p.rows[0].id,message:'Товар створено.'});
+        } catch(e){await client.query('ROLLBACK').catch(()=>{});throw e;} finally{client.release();}
+      }
+      const productFullMatch=url.pathname.match(new RegExp('^/api/admin/products/([0-9a-f-]{36})/full$','i'));
+      if(req.method==='PATCH'&&productFullMatch){
+        const b=await readBody(req),id=productFullMatch[1];
+        const name=safeString(b.name,180),description=safeString(b.description,3000);
+        const categories=Array.isArray(b.categories)?b.categories:[b.category];
+        if(name.length<2)return json(res,400,{error:'Вкажіть назву товару довжиною щонайменше 2 символи.'});
+        if(!Array.isArray(categories)||!categories.length||categories.some(x=>!safeString(x,100)))return json(res,400,{error:'Оберіть щонайменше одну категорію товару.'});
+        const rawPromo=b.promo_price;
+        const promo=rawPromo===null||rawPromo===''||rawPromo===undefined?null:Number(rawPromo);
+        if(rawPromo!==null&&rawPromo!==''&&rawPromo!==undefined&&(!Number.isFinite(promo)||promo<0))return json(res,400,{error:'Некоректна акційна ціна.'});
+        const start=b.promotion_start?new Date(b.promotion_start):null;
+        const end=b.promotion_end?new Date(b.promotion_end):null;
+        if(b.promotion_start&&Number.isNaN(start.getTime()))return json(res,400,{error:'Некоректна дата початку акції.'});
+        if(b.promotion_end&&Number.isNaN(end.getTime()))return json(res,400,{error:'Некоректна дата завершення акції.'});
+        if(start&&end&&end<=start)return json(res,400,{error:'Завершення акції має бути пізніше початку.'});
+        const mainImage=b.main_image_url===null?'':(typeof b.main_image_url==='string'?b.main_image_url:'');
+        if(mainImage&&(!/^https:\/\//i.test(mainImage)&&!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(mainImage)))return json(res,400,{error:'Головне фото має бути HTTPS-посиланням або JPG, PNG чи WebP.'});
+        if(mainImage.length>1500000)return json(res,400,{error:'Фото завелике. Виберіть менше фото.'});
+        const imageUrls=Array.isArray(b.image_urls)?b.image_urls:[];
+        if(imageUrls.length>8||imageUrls.some(x=>typeof x!=='string'||(!/^https:\/\//i.test(x)&&!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(x))||x.length>1500000))return json(res,400,{error:'Фото: додайте до 8 коректних HTTPS-посилань або зображень JPG, PNG чи WebP.'});
+        const allowedWarehouses=['Склад 1','Склад 2'];
+        const warehouses=Array.isArray(b.warehouses)?b.warehouses:[];
+        if(!warehouses.length||warehouses.some(w=>!allowedWarehouses.includes(w.name)))return json(res,400,{error:'Оберіть щонайменше один склад.'});
+        if(new Set(warehouses.map(w=>w.name)).size!==warehouses.length)return json(res,400,{error:'Склад не можна додавати двічі.'});
+        for(const w of warehouses){
+          const retail=Number(w.retail_price),cost=w.purchase_cost===null||w.purchase_cost===''?null:Number(w.purchase_cost);
+          const markup=Number(w.markup_value);
+          if(!Number.isFinite(retail)||retail<=0)return json(res,400,{error:'Вкажіть ціну продажу більше нуля для '+w.name+'.'});
+          if(cost!==null&&(!Number.isFinite(cost)||cost<0))return json(res,400,{error:'Некоректна собівартість для '+w.name+'.'});
+          if(!['available','check','unavailable'].includes(w.availability))return json(res,400,{error:'Некоректна наявність для '+w.name+'.'});
+          if(!['amount','percent'].includes(w.markup_type)||!Number.isFinite(markup)||markup<0)return json(res,400,{error:'Перевірте тип і значення націнки для '+w.name+'.'});
+        }
+        await ensureProductCategories();
+        const client=await pool.connect();
+        try{
+          await client.query('BEGIN');
+          const found=await client.query('select id from products where id=$1 for update',[id]);
+          if(!found.rowCount){await client.query('ROLLBACK');return json(res,404,{error:'Товар не знайдено.'});}
+          const categoryIds=await resolveProductCategoryIds(client,categories);
+          await client.query('delete from product_categories where product_id=$1',[id]);
+          for(const categoryId of categoryIds)await client.query('insert into product_categories(product_id,category_id) values($1,$2) on conflict do nothing',[id,categoryId]);
+          await client.query(`update products set name=$2,description=$3,is_visible=$4,promo_price=$5,promotion_start=$6,promotion_end=$7,main_image_url=$8,image_urls=$9,category_id=$10,characteristics=coalesce(characteristics,'{}'::jsonb)||jsonb_strip_nulls(jsonb_build_object('vitrano_top_product',$11::boolean,'vitrano_show_promo',$12::boolean)),updated_at=now() where id=$1`,
+            [id,name,description,b.is_visible===true||b.is_visible==='true',promo,start,end,mainImage||null,imageUrls,categoryIds[0],Boolean(b.is_top_product),Boolean(b.show_in_promotions)]);
+          if(b.is_visible===true||b.is_visible==='true')await client.query('update categories set is_visible=true where id=any($1::uuid[])',[categoryIds]);
+          const allowedNames=['Склад 1','Склад 2'],activeNames=warehouses.map(w=>w.name);
+          await client.query(`update supplier_offers o set is_active=false,updated_at=now() from suppliers s where o.supplier_id=s.id and o.product_id=$1 and s.name=any($2::text[]) and not (s.name=any($3::text[]))`,[id,allowedNames,activeNames]);
+          for(const w of warehouses){
+            let supplier=await client.query('select id from suppliers where name=$1 limit 1',[w.name]);
+            if(!supplier.rowCount){
+              const minimum=w.name==='Склад 2'?2:3;
+              supplier=await client.query('insert into suppliers(name,is_active,min_order_items) values($1,true,$2) returning id',[w.name,minimum]);
+            }
+            const retail=Number(w.retail_price),cost=w.purchase_cost===null||w.purchase_cost===''?null:Number(w.purchase_cost);
+            const offer=await client.query(`insert into supplier_offers(product_id,supplier_id,purchase_cost,retail_price,availability,is_active)
+              values($1,$2,$3,$4,$5,true)
+              on conflict(product_id,supplier_id) do update set purchase_cost=excluded.purchase_cost,retail_price=excluded.retail_price,availability=excluded.availability,is_active=true,updated_at=now()
+              returning id`,[id,supplier.rows[0].id,cost,retail,w.availability]);
+            await client.query(`update products set characteristics=jsonb_set(coalesce(characteristics,'{}'::jsonb),'{vitrano_markup}',coalesce(characteristics->'vitrano_markup','{}'::jsonb)||jsonb_build_object($2::text,jsonb_build_object('type',$3::text,'value',$4::numeric)),true),updated_at=now() where id=$1`,
+              [id,offer.rows[0].id,w.markup_type,Number(w.markup_value)]);
+          }
+          await client.query('insert into audit_log(action,entity_type,entity_id) values($1,$2,$3)',['product.update','product',id]);
+          await client.query('COMMIT');
+          return json(res,200,{message:'Зміни товару збережено.',id});
+        }catch(error){await client.query('ROLLBACK').catch(()=>{});throw error;}
+        finally{client.release();}
+      }
+      if (req.method === 'POST' && url.pathname === '/api/admin/products/bulk') {
+        const b=await readBody(req);
+        const ids=Array.isArray(b.product_ids)?[...new Set(b.product_ids.filter(id=>typeof id==='string'&&/^[0-9a-f-]{36}$/i.test(id)))]:[];
+        const warehouse=safeString(b.warehouse,30);
+        const mode=b.mode;
+        if(!ids.length||ids.length>200)return json(res,400,{error:'Оберіть від 1 до 200 товарів.'});
+        if(!['Склад 1','Склад 2'].includes(warehouse))return json(res,400,{error:'Доступні лише Склад 1 та Склад 2.'});
+        if(!['availability','price'].includes(mode))return json(res,400,{error:'Оберіть дію: наявність або ціна.'});
+        let availability=null, adjustmentType=null, direction=null, value=null;
+        if(mode==='availability'){
+          availability=b.availability;
+          if(!['available','check','unavailable'].includes(availability))return json(res,400,{error:'Оберіть коректний статус наявності.'});
+        }else{
+          adjustmentType=b.adjustment_type;
+          direction=b.direction;
+          value=Number(b.value);
+          if(!['amount','percent'].includes(adjustmentType))return json(res,400,{error:'Некоректний тип зміни ціни.'});
+          if(!['increase','decrease'].includes(direction))return json(res,400,{error:'Оберіть збільшення або зменшення.'});
+          if(!Number.isFinite(value)||value<=0||value>(adjustmentType==='percent'?500:100000))return json(res,400,{error:'Вкажіть коректне значення зміни ціни.'});
+        }
+        const client=await pool.connect();
+        try{
+          await client.query('BEGIN');
+          const {rows}=await client.query(`select o.id,o.product_id,o.retail_price,o.availability,p.name
+            from supplier_offers o
+            join products p on p.id=o.product_id
+            join suppliers s on s.id=o.supplier_id
+            where o.product_id=any($1::uuid[]) and s.name=$2 and s.is_active=true and o.is_active=true
+            for update of o`,[ids,warehouse]);
+          const foundIds=new Set(rows.map(row=>row.product_id));
+          const missing=ids.filter(id=>!foundIds.has(id));
+          const changes=[];
+          if(mode==='availability'){
+            for(const row of rows){
+              await client.query('update supplier_offers set availability=$1,updated_at=now() where id=$2',[availability,row.id]);
+              changes.push({id:row.product_id,name:row.name,old_value:row.availability,new_value:availability});
+              await client.query('insert into audit_log(action,entity_type,entity_id,details) values($1,$2,$3,$4)',
+                ['product.bulk_availability','product',row.product_id,JSON.stringify({warehouse,from:row.availability,to:availability})]);
+            }
+          }else{
+            const calculated=rows.map(row=>{
+              const oldPrice=Number(row.retail_price);
+              if(!Number.isFinite(oldPrice)||oldPrice<=0)return {row,error:'Ціна не задана'};
+              const delta=adjustmentType==='percent'?oldPrice*value/100:value;
+              const raw=direction==='increase'?oldPrice+delta:oldPrice-delta;
+              const newPrice=Math.round((raw+Number.EPSILON)*100)/100;
+              if(!Number.isFinite(newPrice)||newPrice<=0)return {row,error:'Нова ціна буде нульовою або від’ємною'};
+              return {row,oldPrice,newPrice};
+            });
+            const invalid=calculated.filter(x=>x.error);
+            if(invalid.length){
+              await client.query('ROLLBACK');
+              return json(res,400,{error:'Зміна скасована: для товару «'+invalid[0].row.name+'» '+invalid[0].error.toLowerCase()+'. Зміни не застосовано.',invalid_count:invalid.length});
+            }
+            for(const item of calculated){
+              await client.query('update supplier_offers set retail_price=$1,updated_at=now() where id=$2',[item.newPrice,item.row.id]);
+              changes.push({id:item.row.product_id,name:item.row.name,old_value:item.oldPrice,new_value:item.newPrice});
+              await client.query('insert into audit_log(action,entity_type,entity_id,details) values($1,$2,$3,$4)',
+                ['product.bulk_price','product',item.row.product_id,JSON.stringify({warehouse,adjustment_type:adjustmentType,direction,value,from:item.oldPrice,to:item.newPrice})]);
+            }
+          }
+          await client.query('COMMIT');
+          return json(res,200,{
+            message:mode==='availability'?'Наявність масово оновлено.':'Ціни масово оновлено.',
+            warehouse,
+            updated_count:changes.length,
+            skipped_count:missing.length,
+            skipped_product_ids:missing,
+            changes
+          });
+        }catch(error){
+          await client.query('ROLLBACK').catch(()=>{});
+          throw error;
+        }finally{
+          client.release();
+        }
+      }
+      const productMatch=url.pathname.match(/^\/api\/admin\/products\/([0-9a-f-]{36})$/i);
+      if (req.method === 'PATCH' && productMatch) {
+        const b=await readBody(req), id=productMatch[1];
+        if (b.is_top_product!==undefined||b.show_in_promotions!==undefined) await pool.query("update products set characteristics=coalesce(characteristics,'{}'::jsonb)||jsonb_strip_nulls(jsonb_build_object('vitrano_top_product',$1::boolean,'vitrano_show_promo',$2::boolean)),updated_at=now() where id=$3",[b.is_top_product===undefined?null:Boolean(b.is_top_product),b.show_in_promotions===undefined?null:Boolean(b.show_in_promotions),id]);
+        if (b.is_visible!==undefined) { await pool.query('update products set is_visible=$1,updated_at=now() where id=$2',[Boolean(b.is_visible),id]); if(Boolean(b.is_visible)) await pool.query('update categories set is_visible=true where id=(select category_id from products where id=$1)',[id]); }
+        if (b.name!==undefined) await pool.query('update products set name=$1,updated_at=now() where id=$2',[safeString(b.name,180),id]);
+        if (b.sku!==undefined) await pool.query('update products set sku=$1,updated_at=now() where id=$2',[safeString(b.sku,80)||null,id]);
+        if (b.description!==undefined) await pool.query('update products set description=$1,updated_at=now() where id=$2',[safeString(b.description,3000),id]);
+        if (b.promo_price!==undefined||b.promotion_start!==undefined||b.promotion_end!==undefined) { const raw=b.promo_price; const promo=raw===null||raw===''?null:Number(raw); if(raw!==undefined&&raw!==null&&raw!==''&&(!Number.isFinite(promo)||promo<0))return json(res,400,{error:'Некоректна акційна ціна.'}); const start=b.promotion_start?new Date(b.promotion_start):null,end=b.promotion_end?new Date(b.promotion_end):null; if(b.promotion_start&&Number.isNaN(start.getTime()))return json(res,400,{error:'Некоректна дата початку акції.'}); if(b.promotion_end&&Number.isNaN(end.getTime()))return json(res,400,{error:'Некоректна дата завершення акції.'}); if(start&&end&&end<=start)return json(res,400,{error:'Завершення акції має бути пізніше початку.'}); await pool.query('update products set promo_price=$1,promotion_start=$2,promotion_end=$3,updated_at=now() where id=$4',[raw===undefined?null:promo,b.promotion_start||null,b.promotion_end||null,id]); }
+        if (b.category!==undefined || b.categories!==undefined) { await ensureProductCategories(); const client=await pool.connect(); try { await client.query('BEGIN'); const names=Array.isArray(b.categories)&&b.categories.length?b.categories:(b.category?[b.category]:[]); const ids=await resolveProductCategoryIds(client,names); await client.query('delete from product_categories where product_id=$1',[id]); for(const categoryId of ids) await client.query('insert into product_categories(product_id,category_id) values($1,$2) on conflict do nothing',[id,categoryId]); await client.query('update products set category_id=$1,updated_at=now() where id=$2',[ids[0],id]); await client.query('COMMIT'); } catch(e) { await client.query('ROLLBACK').catch(()=>{}); throw e; } finally { client.release(); } }
+        if (b.main_image_url!==undefined) { const img=typeof b.main_image_url==='string' && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(b.main_image_url) && b.main_image_url.length<=1500000 ? b.main_image_url : safeString(b.main_image_url,1000); if(typeof img==='string'&&img.startsWith('data:image/')&&img.length>1500000)return json(res,400,{error:'Фото завелике. Виберіть менше фото.'}); await pool.query('update products set main_image_url=$1,updated_at=now() where id=$2',[img||null,id]); }
+        if (b.image_urls!==undefined) { if(!Array.isArray(b.image_urls)||b.image_urls.length>8||b.image_urls.some(x=>typeof x!=='string'||(!/^https:\/\//i.test(x)&&!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(x))||x.length>1500000)) return json(res,400,{error:'Фото: додайте до 8 коректних HTTPS-посилань або зображень у підтримуваному форматі.'}); await pool.query('update products set image_urls=$1,updated_at=now() where id=$2',[b.image_urls,id]); }
+        if (b.offer_id && (b.retail_price!==undefined||b.purchase_cost!==undefined||b.availability!==undefined)) {
+          if (b.retail_price!==undefined && (!Number.isFinite(Number(b.retail_price)) || Number(b.retail_price)<0)) return json(res,400,{error:'Некоректна ціна.'});
+          if (b.purchase_cost!==undefined && b.purchase_cost!==null && (!Number.isFinite(Number(b.purchase_cost)) || Number(b.purchase_cost)<0)) return json(res,400,{error:'Некоректна собівартість.'});
+          if (b.availability!==undefined && !['available','check','unavailable'].includes(b.availability)) return json(res,400,{error:'Некоректний статус наявності.'});
+          if (b.markup_type!==undefined && !['amount','percent'].includes(b.markup_type)) return json(res,400,{error:'Некоректний тип націнки.'});
+          if (b.markup_value!==undefined && (!Number.isFinite(Number(b.markup_value)) || Number(b.markup_value)<0)) return json(res,400,{error:'Некоректне значення націнки.'});
+          const offerUpdate=await pool.query(
+            'update supplier_offers set retail_price=coalesce($1,retail_price), purchase_cost=case when $2::boolean then $3::numeric else purchase_cost end, availability=coalesce($4,availability), updated_at=now() where id=$5 and product_id=$6',
+            [b.retail_price===undefined?null:Number(b.retail_price),b.purchase_cost!==undefined,b.purchase_cost===undefined||b.purchase_cost===null?null:Number(b.purchase_cost),b.availability||null,b.offer_id,id]
+          );
+          if(!offerUpdate.rowCount)return json(res,404,{error:'Пропозицію цього постачальника не знайдено для товару.'});
+          if (b.markup_type!==undefined && b.markup_value!==undefined) {
+            await pool.query("update products set characteristics=coalesce(characteristics,'{}'::jsonb)||jsonb_build_object('vitrano_markup',coalesce(characteristics->'vitrano_markup','{}'::jsonb)||jsonb_build_object($1::text,jsonb_build_object('type',$2::text,'value',$3::numeric))),updated_at=now() where id=$4",
+              [b.offer_id,b.markup_type,Number(b.markup_value),id]);
+          }
+        }
+        if (b.warehouse_names !== undefined) {
+          const wanted = [...new Set(Array.isArray(b.warehouse_names) ? b.warehouse_names : [])];
+          if (!wanted.length || wanted.some(n => !['Склад 1','Склад 2'].includes(n))) return json(res,400,{error:'Доступні лише Склад 1 та Склад 2.'});
+          const current = await pool.query(`select o.id,o.supplier_id,o.retail_price,o.purchase_cost,o.availability,o.is_active,s.name as supplier_name
+            from supplier_offers o join suppliers s on s.id=o.supplier_id where o.product_id=$1`,[id]);
+          const template = current.rows.find(o=>o.is_active) || current.rows[0];
+          if (!template) return json(res,400,{error:'Немає ціни для створення пропозиції на новому складі. Спочатку задайте ціну товару.'});
+          for (const warehouse of wanted) {
+            let supplier = await pool.query('select id from suppliers where name=$1 limit 1',[warehouse]);
+            if (!supplier.rowCount) supplier = await pool.query('insert into suppliers(name,is_active) values($1,true) returning id',[warehouse]);
+            const exists = current.rows.find(o=>o.supplier_name===warehouse);
+            if (exists) {
+              await pool.query('update supplier_offers set is_active=true,updated_at=now() where id=$1',[exists.id]);
+            } else {
+              await pool.query(`insert into supplier_offers(product_id,supplier_id,purchase_cost,retail_price,availability,is_active)
+                values($1,$2,$3,$4,$5,true)`,[id,supplier.rows[0].id,template.purchase_cost,template.retail_price,template.availability||'check']);
+            }
+          }
+          for (const offer of current.rows) {
+            if (/^Склад \d+$/.test(offer.supplier_name) && !wanted.includes(offer.supplier_name)) {
+              await pool.query('update supplier_offers set is_active=false,updated_at=now() where id=$1',[offer.id]);
+            }
+          }
+        }
+        await pool.query('insert into audit_log(action,entity_type,entity_id) values($1,$2,$3)',['product.update','product',id]);
+        return json(res,200,{message:'Зміни збережено.'});
+      }
+      if(req.method==='DELETE'&&productMatch){const id=productMatch[1];const client=await pool.connect();try{await client.query('BEGIN');const found=await client.query('select id,name from products where id=$1 for update',[id]);if(!found.rows.length){await client.query('ROLLBACK');return json(res,404,{error:'Товар не найден.'})}const linked=await client.query('select count(*)::int as count from order_items where product_id=$1',[id]);if(linked.rows[0].count>0){await client.query('ROLLBACK');return json(res,409,{error:'Товар уже есть в заказах. Вместо удаления скройте его от покупателей.'})}await client.query('delete from supplier_offers where product_id=$1',[id]);await client.query('delete from products where id=$1',[id]);await client.query('insert into audit_log(action,entity_type,entity_id,details) values($1,$2,$3,$4)',['product.delete','product',id,JSON.stringify({name:found.rows[0].name})]);await client.query('COMMIT');return json(res,200,{message:'Товар удалён.'})}catch(e){await client.query('ROLLBACK').catch(()=>{});throw e}finally{client.release()}}
+      const orderMatch=url.pathname.match(/^\/api\/admin\/orders\/([0-9a-f-]{36})$/i);
+      if(req.method==='PATCH'&&orderMatch){
+        const b=await readBody(req), allowed=['new','checking','confirmed','sent_to_supplier','shipped','delivered','cancelled','returned'];
+        if(!allowed.includes(b.status))return json(res,400,{error:'Некоректний статус замовлення.'});
+        const delivery=b.status==='shipped'?'shipped':b.status==='delivered'?'delivered':b.status==='returned'?'returned':b.status==='cancelled'?'not_shipped':null;
+        await pool.query('update orders set status=$1,ttn=coalesce($2,ttn),delivery_status=coalesce($3,delivery_status),updated_at=now() where id=$4',
+          [b.status,b.ttn?safeString(b.ttn,80):null,delivery,orderMatch[1]]);
+        await pool.query('insert into audit_log(action,entity_type,entity_id,details) values($1,$2,$3,$4)',['order.update','order',orderMatch[1],JSON.stringify({status:b.status,ttn:b.ttn||null})]);
+        return json(res,200,{message:'Замовлення оновлено.'});
+      }
+      if(req.method==='GET'&&url.pathname==='/api/admin/finance'){
+        await ensureManualSalesSchema();
+        const {rows}=await pool.query(`
+          with base as (
+            select o.id,'order'::text as kind,o.created_at,
+              (lower(trim(o.status)) not in ('cancelled','returned','скасовано','повернення','відмінено')) as included,
+              sum(i.unit_price*i.quantity) as gross_sales,
+              sum(coalesce(i.supplier_cost_snapshot,0)*i.quantity) as recorded_cost,
+              bool_or(i.supplier_cost_snapshot is null) as missing_cost,0::numeric(12,2) as expenses
+            from orders o join order_items i on i.order_id=o.id where o.archived_at is null
+            group by o.id,o.created_at,o.status
+            union all
+            select m.id,'manual_sale'::text,m.created_at,(m.status='completed'),
+              sum(i.unit_price*i.quantity),sum(i.purchase_cost_snapshot*i.quantity),
+              bool_or(i.purchase_cost_snapshot is null),m.expenses
+            from manual_sales m join manual_sale_items i on i.sale_id=m.id
+            group by m.id,m.created_at,m.status,m.expenses
+          ), periods as (
+            select 'today'::text as period, (now() at time zone 'Europe/Kyiv')::date as from_date
+            union all select 'week', date_trunc('week',now() at time zone 'Europe/Kyiv')::date
+            union all select 'month', date_trunc('month',now() at time zone 'Europe/Kyiv')::date
+          )
+          select p.period,
+            count(*) filter(where b.included and b.kind='order')::int as orders_count,
+            count(*) filter(where b.included and b.kind='manual_sale')::int as manual_sales_count,
+            coalesce(sum(b.gross_sales) filter(where b.included),0)::numeric(12,2) as gross_sales,
+            coalesce(sum(b.recorded_cost) filter(where b.included),0)::numeric(12,2) as recorded_cost,
+            coalesce(sum(b.gross_sales-b.recorded_cost-b.expenses) filter(where b.included),0)::numeric(12,2) as estimated_profit,
+            count(*) filter(where b.included and b.missing_cost)::int as orders_missing_cost
+          from periods p left join base b
+            on (b.created_at at time zone 'Europe/Kyiv')::date >= p.from_date
+            and (p.period<>'today' or (b.created_at at time zone 'Europe/Kyiv')::date=(now() at time zone 'Europe/Kyiv')::date)
+          group by p.period,p.from_date
+          order by case p.period when 'today' then 1 when 'week' then 2 else 3 end
+        `);
+        const metrics={};
+        for(const row of rows){
+          const missing=Number(row.orders_missing_cost)||0;
+          metrics[row.period]={orders_count:Number(row.orders_count)||0,manual_sales_count:Number(row.manual_sales_count)||0,
+            gross_sales:row.gross_sales,recorded_cost:row.recorded_cost,estimated_profit:row.estimated_profit,
+            profit:missing===0?row.estimated_profit:null,orders_missing_cost:missing,profit_is_complete:missing===0};
+        }
+        const activeOffers=await pool.query(`select count(*)::int as count from supplier_offers o join suppliers s on s.id=o.supplier_id
+          where o.is_active=true and s.is_active=true and o.availability='available' and o.purchase_cost is null`);
+        return json(res,200,{finance:metrics.today||{orders_count:0,manual_sales_count:0,gross_sales:'0.00',recorded_cost:'0.00',estimated_profit:'0.00',profit:'0.00',orders_missing_cost:0,profit_is_complete:true},
+          periods:metrics,active_offers_missing_cost:activeOffers.rows[0].count,
+          note:'Загальна фінансова статистика включає інтернет-замовлення та ручні продажі. Чистий прибуток враховує собівартість товарів і додаткові витрати ручних продажів.'});
+      }
+      return json(res,404,{error:'Адмін-маршрут не знайдено.'});
+    }
+    return json(res,404,{error:'Маршрут не знайдено'});
+  } catch (error) {
+    const status=Number(error.status)||500;
+    if(status>=500) console.error('API error:',error.message);
+    return json(res,status,{error:status===503?'Базу даних ще не підключено.':status>=500?'Помилка сервера. Спробуйте пізніше.':error.message});
+  }
+}
+// HTTP server startup is provided by render-server.js. Cloudflare Pages calls handle() directly.
+
+          group by p.id,p.sku,p.name order by p.name
+        `);
+        return json(res,200,{products:rows});
+      }
+      if (url.pathname === '/api/admin/manual-sales' && req.method === 'GET') {
+        await ensureManualSalesSchema();
+        const {rows}=await pool.query(`
+          select m.id,m.sale_number,m.source,m.source_other,m.customer_name,m.notes,m.expenses,m.status,m.created_at,
+            coalesce(sum(i.unit_price*i.quantity),0)::numeric(12,2) as gross_sales,
+            coalesce(sum(i.purchase_cost_snapshot*i.quantity),0)::numeric(12,2) as recorded_cost,
+            coalesce(sum((i.unit_price-i.purchase_cost_snapshot)*i.quantity)-m.expenses,0)::numeric(12,2) as profit,
+            coalesce(json_agg(json_build_object('product_name',i.product_name_snapshot,'warehouse_name',i.warehouse_name_snapshot,
+              'quantity',i.quantity,'unit_price',i.unit_price,'purchase_cost',i.purchase_cost_snapshot,
+              'line_total',i.line_total,'line_profit',(i.unit_price-i.purchase_cost_snapshot)*i.quantity)
+              order by i.id) filter(where i.id is not null),'[]'::json) as items
+          from manual_sales m left join manual_sale_items i on i.sale_id=m.id
+          group by m.id order by m.created_at desc limit 300
+        `);
+        return json(res,200,{sales:rows,count:rows.length});
+      }
+      if (url.pathname === '/api/admin/manual-sales' && req.method === 'POST') {
+        await ensureManualSalesSchema();
+        const b=await readBody(req);
+        const allowedSources=['OLX','Facebook','TikTok','Prom.ua','Instagram','Telegram','Viber / WhatsApp','Особистий продаж','Інше'];
+        const source=safeString(b.source,80), sourceOther=safeString(b.source_other,100);
+        const customer=safeString(b.customer_name,160), notes=safeString(b.notes,1200);
+        const expenses=b.expenses==null||b.expenses===''?0:Number(b.expenses);
+        const items=Array.isArray(b.items)?b.items:[];
+        if(!allowedSources.includes(source)) return json(res,400,{error:'Оберіть джерело продажу зі списку.'});
+        if(source==='Інше'&&!sourceOther) return json(res,400,{error:'Вкажіть назву іншого джерела.'});
+        if(!Number.isFinite(expenses)||expenses<0||expenses>10000000) return json(res,400,{error:'Перевірте суму додаткових витрат.'});
+        if(!items.length||items.length>100) return json(res,400,{error:'Додайте щонайменше одну позицію.'});
+        const normalized=[];
+        for(const item of items){
+          const offerId=safeString(item.offer_id,50), quantity=Number(item.quantity);
+          const unitPrice=item.unit_price==null||item.unit_price===''?null:Number(item.unit_price);
+          if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(offerId)||
+            !Number.isInteger(quantity)||quantity<1||quantity>10000||
+            (unitPrice!==null&&(!Number.isFinite(unitPrice)||unitPrice<0||unitPrice>10000000)))
+            return json(res,400,{error:'Перевірте товар, склад, кількість та ціну продажу в кожній позиції.'});
+          normalized.push({offerId,quantity,unitPrice});
+        }
+        const offerIds=[...new Set(normalized.map(x=>x.offerId))], client=await pool.connect();
+        try {
+          await client.query('BEGIN');
+          const {rows:offers}=await client.query(`
+            select o.id,o.product_id,o.supplier_id,o.retail_price,o.purchase_cost,p.name as product_name,s.name as warehouse_name
+            from supplier_offers o join products p on p.id=o.product_id join suppliers s on s.id=o.supplier_id
+            where o.id=any($1::uuid[]) and o.is_active=true and s.name ~ '^Склад [0-9]+$' for update of o
+          `,[offerIds]);
+          const byId=new Map(offers.map(x=>[String(x.id),x]));
+          if(offers.length!==offerIds.length) throw Object.assign(new Error('Одна з вибраних складських пропозицій більше недоступна. Оновіть форму.'),{status:409});
+          const prepared=[]; let gross=0,cost=0;
+          for(const item of normalized){
+            const offer=byId.get(item.offerId);
+            if(offer.purchase_cost===null) throw Object.assign(new Error('Для товару «'+offer.product_name+'» на складі «'+offer.warehouse_name+'» не задано закупівельну ціну. Спочатку заповніть собівартість у картці товару.'),{status:400});
+            const purchaseCost=Number(offer.purchase_cost);
+            const unitPrice=item.unitPrice===null?(offer.retail_price===null?null:Number(offer.retail_price)):item.unitPrice;
+            if(unitPrice===null||!Number.isFinite(unitPrice)||unitPrice<0) throw Object.assign(new Error('Для товару «'+offer.product_name+'» вкажіть ціну продажу.'),{status:400});
+            gross+=unitPrice*item.quantity; cost+=purchaseCost*item.quantity;
+            prepared.push({offer,quantity:item.quantity,unitPrice,purchaseCost});
+          }
+          const {rows:sales}=await client.query('insert into manual_sales(source,source_other,customer_name,notes,expenses,status) values($1,$2,$3,$4,$5,$6) returning id,sale_number,created_at',
+            [source,source==='Інше'?sourceOther:null,customer,notes,expenses,'completed']);
+          const sale=sales[0];
+          for(const item of prepared){
+            await client.query('insert into manual_sale_items(sale_id,product_id,offer_id,supplier_id,product_name_snapshot,warehouse_name_snapshot,purchase_cost_snapshot,unit_price,quantity) values($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+              [sale.id,item.offer.product_id,item.offer.id,item.offer.supplier_id,item.offer.product_name,item.offer.warehouse_name,item.purchaseCost,item.unitPrice,item.quantity]);
+          }
+          const profit=Number((gross-cost-expenses).toFixed(2));
+          await client.query('insert into audit_log(action,entity_type,entity_id,details) values($1,$2,$3,$4)',
+            ['manual_sale.create','manual_sale',sale.id,JSON.stringify({source,source_other:source==='Інше'?sourceOther:null,items:prepared.length,gross_sales:Number(gross.toFixed(2)),recorded_cost:Number(cost.toFixed(2)),expenses,profit})]);
+          await client.query('COMMIT');
+          return json(res,201,{sale:{id:sale.id,sale_number:sale.sale_number,source,source_other:source==='Інше'?sourceOther:null,gross_sales:Number(gross.toFixed(2)),recorded_cost:Number(cost.toFixed(2)),expenses,profit,created_at:sale.created_at},message:'Ручний продаж збережено та включено до загальної фінансової статистики.'});
+        } catch(e) { await client.query('ROLLBACK').catch(()=>{}); throw e; }
+        finally { client.release(); }
+      }
+      if (req.method === 'GET' && url.pathname === '/api/admin/orders/archive') {
+        const {rows}=await pool.query(`select o.*,s.name as supplier_name,coalesce((select json_agg(json_build_object('name',i.product_name_snapshot,'quantity',i.quantity,'unit_price',i.unit_price,'line_total',i.line_total)) from order_items i where i.order_id=o.id),'[]'::json) as items from orders o left join suppliers s on s.id=o.supplier_id where o.archived_at is not null order by o.created_at desc limit 1000`);
+        return json(res,200,{orders:rows,count:rows.length});
+      }
+      if (req.method === 'GET' && url.pathname === '/api/admin/orders') {
+        const {rows}=await pool.query(`select o.*,s.name as supplier_name,coalesce((select json_agg(json_build_object('name',i.product_name_snapshot,'quantity',i.quantity,'unit_price',i.unit_price,'line_total',i.line_total)) from order_items i where i.order_id=o.id),'[]'::json) as items from orders o left join suppliers s on s.id=o.supplier_id where o.archived_at is null order by o.created_at desc limit 300`);
+        return json(res,200,{orders:rows});
+      }
+      if (req.method === 'POST' && url.pathname === '/api/admin/suppliers/visibility') {
+        const b=await readBody(req), name=safeString(b.name,100), visible=b.visible===true;
+        if(!['Склад 1','Склад 2'].includes(name)) return json(res,400,{error:'Доступні лише Склад 1 та Склад 2.'});
+        const result=await pool.query('update suppliers set is_active=$1 where name=$2 returning id,name,is_active,min_order_items',[visible,name]);
+        if(!result.rowCount) return json(res,404,{error:'Склад не знайдено в налаштуваннях.'});
+        return json(res,200,{supplier:result.rows[0],message:visible?'Склад знову показується покупцям.':'Склад приховано від покупців.'});
+      }
+      if (req.method === 'POST' && url.pathname === '/api/admin/suppliers/create') {
+        const b=await readBody(req), name=safeString(b.name,100), min=Math.floor(Number(b.min_order_items));
+        if(!['Склад 1','Склад 2'].includes(name)||!Number.isInteger(min)||min<1||min>100) return json(res,400,{error:'Налаштовувати можна лише Склад 1 та Склад 2. Мінімум — від 1 до 100 товарів.'});
+        let existing=await pool.query('select id from suppliers where name=$1 order by created_at limit 1',[name]);
+        let result;
+        if(existing.rowCount) result=await pool.query('update suppliers set min_order_items=$1,updated_at=now() where id=$2 returning id,name,is_active,min_order_items',[min,existing.rows[0].id]);
+        else result=await pool.query('insert into suppliers(name,is_active,min_order_items) values($1,false,$2) returning id,name,is_active,min_order_items',[name,min]);
+        return json(res,200,{supplier:result.rows[0],message:'Налаштування складу збережено. Увімкніть його, коли асортимент буде готовий.'});
+      }
+      if (req.method === 'POST' && url.pathname === '/api/admin/suppliers/offers') {
+        const b=await readBody(req), productId=safeString(b.product_id,50), name=safeString(b.warehouse_name,100), price=Number(b.retail_price), cost=b.purchase_cost==null||b.purchase_cost===''?null:Number(b.purchase_cost), availability=['available','check','unavailable'].includes(b.availability)?b.availability:'check';
+        if(!['Склад 1','Склад 2'].includes(name)||!productId||!Number.isFinite(price)||price<=0||(cost!==null&&(!Number.isFinite(cost)||cost<0))) return json(res,400,{error:'Доступні лише Склад 1 та Склад 2. Перевірте товар, ціну продажу та собівартість.'});
+        const supplier=await pool.query('select id,name from suppliers where name=$1 order by created_at limit 1',[name]);
+        if(!supplier.rowCount) return json(res,404,{error:'Спочатку створіть склад.'});
+        const product=await pool.query('select id,name from products where id=$1',[productId]);
+        if(!product.rowCount) return json(res,404,{error:'Існуючий товар не знайдено.'});
+        const offer=await pool.query("insert into supplier_offers(product_id,supplier_id,purchase_cost,retail_price,availability,is_active) values($1,$2,$3,$4,$5,true) on conflict(product_id,supplier_id) do update set purchase_cost=excluded.purchase_cost,retail_price=excluded.retail_price,availability=excluded.availability,is_active=true,updated_at=now() returning id,product_id,supplier_id,retail_price,purchase_cost,availability,is_active",[productId,supplier.rows[0].id,cost,price,availability]);
+        await pool.query('insert into audit_log(action,entity_type,entity_id,details) values($1,$2,$3,$4)',['warehouse.offer.assign','product',productId,JSON.stringify({warehouse:name,offer_id:offer.rows[0].id})]);
+        return json(res,200,{offer:offer.rows[0],product:product.rows[0],warehouse_name:name,message:'Існуючий товар додано на '+name+' без створення дублікату.'});
+      }
+      if (req.method === 'GET' && url.pathname === '/api/admin/suppliers') {
+        const {rows}=await pool.query("select id,name,contact_name,phone,messenger,is_active,notes,min_order_items,created_at from suppliers where name <> 'Склад 3' order by created_at desc");
+        return json(res,200,{suppliers:rows});
+      }
+      if (req.method === 'POST' && url.pathname === '/api/admin/products') {
+        const b=await readBody(req), name=safeString(b.name,180), category=safeString(b.category,100), categoryNames=Array.isArray(b.categories)&&b.categories.length?b.categories:[category], mode=safeString(b.supplier_mode,40);
+        const price1=b.price_1==null||b.price_1===''?null:Number(b.price_1), price2=b.price_2==null||b.price_2===''?null:Number(b.price_2);
+        const cost1=b.purchase_cost_1===''||b.purchase_cost_1==null?null:Number(b.purchase_cost_1), cost2=b.purchase_cost_2===''||b.purchase_cost_2==null?null:Number(b.purchase_cost_2), cost=b.purchase_cost===''||b.purchase_cost==null?null:Number(b.purchase_cost);
+        const warehouseModes={'Склад 1':['Склад 1'],'Склад 2':['Склад 2'],'both':['Склад 1','Склад 2']};
+        const warehouses=warehouseModes[mode]||[];
+        const prices={'Склад 1':price1,'Склад 2':price2};
+        const costs={'Склад 1':(cost1===null?cost:cost1),'Склад 2':(cost2===null?cost:cost2)};
+        if(name.length<2||!categoryNames.some(x=>safeString(x,100))||!warehouses.length||warehouses.some(w=>!Number.isFinite(prices[w])||prices[w]<=0)||(cost!==null&&(!Number.isFinite(cost)||cost<0))||warehouses.some(w=>costs[w]!==null&&(!Number.isFinite(costs[w])||costs[w]<0))) return json(res,400,{error:'Перевірте назву, склад, ціну продажу та собівартість для кожного обраного складу.'});
+        const slug=(safeString(b.slug,180)||name).toLowerCase().normalize('NFKD').replace(/[^a-z0-9а-яіїєґ]+/gi,'-').replace(/^-|-$/g,'').slice(0,170)+'-'+Date.now().toString(36);
+        const client=await pool.connect();
+        try {
+          await client.query('BEGIN');
+          const categoryIds=await resolveProductCategoryIds(client,categoryNames); const cat={rows:[{id:categoryIds[0]}]};
+          const p=await client.query('insert into products(sku,name,slug,description,category_id,image_urls,main_image_url,is_visible) values($1,$2,$3,$4,$5,$6,$7,$8) returning id',
+            [safeString(b.sku,80)||null,name,slug,safeString(b.description,3000),cat.rows[0].id,Array.isArray(b.image_urls)?b.image_urls.filter(x=>typeof x==='string'&&/^https:\/\//.test(x)).slice(0,8):[],(typeof b.main_image_url==='string' && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(b.main_image_url) && b.main_image_url.length<=1500000 ? b.main_image_url : safeString(b.main_image_url,1000))||null,b.is_visible===true]);
+          for (const categoryId of categoryIds) await client.query('insert into product_categories(product_id,category_id) values($1,$2) on conflict do nothing',[p.rows[0].id,categoryId]);
+          for (const warehouse of warehouses) {
+            let sup=await client.query('select id from suppliers where name=$1 order by created_at limit 1',[warehouse]);
+            if(!sup.rows.length) sup=await client.query('insert into suppliers(name) values($1) returning id',[warehouse]);
+            const price=prices[warehouse], offerCost=costs[warehouse];
+            const offer=await client.query('insert into supplier_offers(product_id,supplier_id,purchase_cost,retail_price,availability,is_active) values($1,$2,$3,$4,$5,true) returning id',
+              [p.rows[0].id,sup.rows[0].id,offerCost,price,['available','check','unavailable'].includes(b.availability)?b.availability:'check']);
+            if (b.markup_type && ['amount','percent'].includes(b.markup_type) && Number.isFinite(Number(b.markup_value)) && Number(b.markup_value)>=0) {
+              await client.query("update products set characteristics=coalesce(characteristics,'{}'::jsonb)||jsonb_build_object('vitrano_markup',coalesce(characteristics->'vitrano_markup','{}'::jsonb)||jsonb_build_object($1::text,jsonb_build_object('type',$2::text,'value',$3::numeric))) where id=$4",
+                [offer.rows[0].id,b.markup_type,Number(b.markup_value),p.rows[0].id]);
+            }
+          }
+          await client.query('insert into audit_log(action,entity_type,entity_id,details) values($1,$2,$3,$4)', ['product.create','product',p.rows[0].id,JSON.stringify({name})]);
+          await client.query('COMMIT');
+          return json(res,201,{id:p.rows[0].id,message:'Товар створено.'});
+        } catch(e){await client.query('ROLLBACK').catch(()=>{});throw e;} finally{client.release();}
+      }
+      const productFullMatch=url.pathname.match(new RegExp('^/api/admin/products/([0-9a-f-]{36})/full$','i'));
+      if(req.method==='PATCH'&&productFullMatch){
+        const b=await readBody(req),id=productFullMatch[1];
+        const name=safeString(b.name,180),description=safeString(b.description,3000);
+        const categories=Array.isArray(b.categories)?b.categories:[b.category];
+        if(name.length<2)return json(res,400,{error:'Вкажіть назву товару довжиною щонайменше 2 символи.'});
+        if(!Array.isArray(categories)||!categories.length||categories.some(x=>!safeString(x,100)))return json(res,400,{error:'Оберіть щонайменше одну категорію товару.'});
+        const rawPromo=b.promo_price;
+        const promo=rawPromo===null||rawPromo===''||rawPromo===undefined?null:Number(rawPromo);
+        if(rawPromo!==null&&rawPromo!==''&&rawPromo!==undefined&&(!Number.isFinite(promo)||promo<0))return json(res,400,{error:'Некоректна акційна ціна.'});
+        const start=b.promotion_start?new Date(b.promotion_start):null;
+        const end=b.promotion_end?new Date(b.promotion_end):null;
+        if(b.promotion_start&&Number.isNaN(start.getTime()))return json(res,400,{error:'Некоректна дата початку акції.'});
+        if(b.promotion_end&&Number.isNaN(end.getTime()))return json(res,400,{error:'Некоректна дата завершення акції.'});
+        if(start&&end&&end<=start)return json(res,400,{error:'Завершення акції має бути пізніше початку.'});
+        const mainImage=b.main_image_url===null?'':(typeof b.main_image_url==='string'?b.main_image_url:'');
+        if(mainImage&&(!/^https:\/\//i.test(mainImage)&&!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(mainImage)))return json(res,400,{error:'Головне фото має бути HTTPS-посиланням або JPG, PNG чи WebP.'});
+        if(mainImage.length>1500000)return json(res,400,{error:'Фото завелике. Виберіть менше фото.'});
+        const imageUrls=Array.isArray(b.image_urls)?b.image_urls:[];
+        if(imageUrls.length>8||imageUrls.some(x=>typeof x!=='string'||(!/^https:\/\//i.test(x)&&!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(x))||x.length>1500000))return json(res,400,{error:'Фото: додайте до 8 коректних HTTPS-посилань або зображень JPG, PNG чи WebP.'});
+        const allowedWarehouses=['Склад 1','Склад 2'];
+        const warehouses=Array.isArray(b.warehouses)?b.warehouses:[];
+        if(!warehouses.length||warehouses.some(w=>!allowedWarehouses.includes(w.name)))return json(res,400,{error:'Оберіть щонайменше один склад.'});
+        if(new Set(warehouses.map(w=>w.name)).size!==warehouses.length)return json(res,400,{error:'Склад не можна додавати двічі.'});
+        for(const w of warehouses){
+          const retail=Number(w.retail_price),cost=w.purchase_cost===null||w.purchase_cost===''?null:Number(w.purchase_cost);
+          const markup=Number(w.markup_value);
+          if(!Number.isFinite(retail)||retail<=0)return json(res,400,{error:'Вкажіть ціну продажу більше нуля для '+w.name+'.'});
+          if(cost!==null&&(!Number.isFinite(cost)||cost<0))return json(res,400,{error:'Некоректна собівартість для '+w.name+'.'});
+          if(!['available','check','unavailable'].includes(w.availability))return json(res,400,{error:'Некоректна наявність для '+w.name+'.'});
+          if(!['amount','percent'].includes(w.markup_type)||!Number.isFinite(markup)||markup<0)return json(res,400,{error:'Перевірте тип і значення націнки для '+w.name+'.'});
+        }
+        await ensureProductCategories();
+        const client=await pool.connect();
+        try{
+          await client.query('BEGIN');
+          const found=await client.query('select id from products where id=$1 for update',[id]);
+          if(!found.rowCount){await client.query('ROLLBACK');return json(res,404,{error:'Товар не знайдено.'});}
+          const categoryIds=await resolveProductCategoryIds(client,categories);
+          await client.query('delete from product_categories where product_id=$1',[id]);
+          for(const categoryId of categoryIds)await client.query('insert into product_categories(product_id,category_id) values($1,$2) on conflict do nothing',[id,categoryId]);
+          await client.query(`update products set name=$2,description=$3,is_visible=$4,promo_price=$5,promotion_start=$6,promotion_end=$7,main_image_url=$8,image_urls=$9,category_id=$10,characteristics=coalesce(characteristics,'{}'::jsonb)||jsonb_strip_nulls(jsonb_build_object('vitrano_top_product',$11::boolean,'vitrano_show_promo',$12::boolean)),updated_at=now() where id=$1`,
+            [id,name,description,b.is_visible===true||b.is_visible==='true',promo,start,end,mainImage||null,imageUrls,categoryIds[0],Boolean(b.is_top_product),Boolean(b.show_in_promotions)]);
+          if(b.is_visible===true||b.is_visible==='true')await client.query('update categories set is_visible=true where id=any($1::uuid[])',[categoryIds]);
+          const allowedNames=['Склад 1','Склад 2'],activeNames=warehouses.map(w=>w.name);
+          await client.query(`update supplier_offers o set is_active=false,updated_at=now() from suppliers s where o.supplier_id=s.id and o.product_id=$1 and s.name=any($2::text[]) and not (s.name=any($3::text[]))`,[id,allowedNames,activeNames]);
+          for(const w of warehouses){
+            let supplier=await client.query('select id from suppliers where name=$1 limit 1',[w.name]);
+            if(!supplier.rowCount){
+              const minimum=w.name==='Склад 2'?2:3;
+              supplier=await client.query('insert into suppliers(name,is_active,min_order_items) values($1,true,$2) returning id',[w.name,minimum]);
+            }
+            const retail=Number(w.retail_price),cost=w.purchase_cost===null||w.purchase_cost===''?null:Number(w.purchase_cost);
+            const offer=await client.query(`insert into supplier_offers(product_id,supplier_id,purchase_cost,retail_price,availability,is_active)
+              values($1,$2,$3,$4,$5,true)
+              on conflict(product_id,supplier_id) do update set purchase_cost=excluded.purchase_cost,retail_price=excluded.retail_price,availability=excluded.availability,is_active=true,updated_at=now()
+              returning id`,[id,supplier.rows[0].id,cost,retail,w.availability]);
+            await client.query(`update products set characteristics=jsonb_set(coalesce(characteristics,'{}'::jsonb),'{vitrano_markup}',coalesce(characteristics->'vitrano_markup','{}'::jsonb)||jsonb_build_object($2::text,jsonb_build_object('type',$3::text,'value',$4::numeric)),true),updated_at=now() where id=$1`,
+              [id,offer.rows[0].id,w.markup_type,Number(w.markup_value)]);
+          }
+          await client.query('insert into audit_log(action,entity_type,entity_id) values($1,$2,$3)',['product.update','product',id]);
+          await client.query('COMMIT');
+          return json(res,200,{message:'Зміни товару збережено.',id});
+        }catch(error){await client.query('ROLLBACK').catch(()=>{});throw error;}
+        finally{client.release();}
+      }
+      if (req.method === 'POST' && url.pathname === '/api/admin/products/bulk') {
+        const b=await readBody(req);
+        const ids=Array.isArray(b.product_ids)?[...new Set(b.product_ids.filter(id=>typeof id==='string'&&/^[0-9a-f-]{36}$/i.test(id)))]:[];
+        const warehouse=safeString(b.warehouse,30);
+        const mode=b.mode;
+        if(!ids.length||ids.length>200)return json(res,400,{error:'Оберіть від 1 до 200 товарів.'});
+        if(!['Склад 1','Склад 2'].includes(warehouse))return json(res,400,{error:'Доступні лише Склад 1 та Склад 2.'});
+        if(!['availability','price'].includes(mode))return json(res,400,{error:'Оберіть дію: наявність або ціна.'});
+        let availability=null, adjustmentType=null, direction=null, value=null;
+        if(mode==='availability'){
+          availability=b.availability;
+          if(!['available','check','unavailable'].includes(availability))return json(res,400,{error:'Оберіть коректний статус наявності.'});
+        }else{
+          adjustmentType=b.adjustment_type;
+          direction=b.direction;
+          value=Number(b.value);
+          if(!['amount','percent'].includes(adjustmentType))return json(res,400,{error:'Некоректний тип зміни ціни.'});
+          if(!['increase','decrease'].includes(direction))return json(res,400,{error:'Оберіть збільшення або зменшення.'});
+          if(!Number.isFinite(value)||value<=0||value>(adjustmentType==='percent'?500:100000))return json(res,400,{error:'Вкажіть коректне значення зміни ціни.'});
+        }
+        const client=await pool.connect();
+        try{
+          await client.query('BEGIN');
+          const {rows}=await client.query(`select o.id,o.product_id,o.retail_price,o.availability,p.name
+            from supplier_offers o
+            join products p on p.id=o.product_id
+            join suppliers s on s.id=o.supplier_id
+            where o.product_id=any($1::uuid[]) and s.name=$2 and s.is_active=true and o.is_active=true
+            for update of o`,[ids,warehouse]);
+          const foundIds=new Set(rows.map(row=>row.product_id));
+          const missing=ids.filter(id=>!foundIds.has(id));
+          const changes=[];
+          if(mode==='availability'){
+            for(const row of rows){
+              await client.query('update supplier_offers set availability=$1,updated_at=now() where id=$2',[availability,row.id]);
+              changes.push({id:row.product_id,name:row.name,old_value:row.availability,new_value:availability});
+              await client.query('insert into audit_log(action,entity_type,entity_id,details) values($1,$2,$3,$4)',
+                ['product.bulk_availability','product',row.product_id,JSON.stringify({warehouse,from:row.availability,to:availability})]);
+            }
+          }else{
+            const calculated=rows.map(row=>{
+              const oldPrice=Number(row.retail_price);
+              if(!Number.isFinite(oldPrice)||oldPrice<=0)return {row,error:'Ціна не задана'};
+              const delta=adjustmentType==='percent'?oldPrice*value/100:value;
+              const raw=direction==='increase'?oldPrice+delta:oldPrice-delta;
+              const newPrice=Math.round((raw+Number.EPSILON)*100)/100;
+              if(!Number.isFinite(newPrice)||newPrice<=0)return {row,error:'Нова ціна буде нульовою або від’ємною'};
+              return {row,oldPrice,newPrice};
+            });
+            const invalid=calculated.filter(x=>x.error);
+            if(invalid.length){
+              await client.query('ROLLBACK');
+              return json(res,400,{error:'Зміна скасована: для товару «'+invalid[0].row.name+'» '+invalid[0].error.toLowerCase()+'. Зміни не застосовано.',invalid_count:invalid.length});
+            }
+            for(const item of calculated){
+              await client.query('update supplier_offers set retail_price=$1,updated_at=now() where id=$2',[item.newPrice,item.row.id]);
+              changes.push({id:item.row.product_id,name:item.row.name,old_value:item.oldPrice,new_value:item.newPrice});
+              await client.query('insert into audit_log(action,entity_type,entity_id,details) values($1,$2,$3,$4)',
+                ['product.bulk_price','product',item.row.product_id,JSON.stringify({warehouse,adjustment_type:adjustmentType,direction,value,from:item.oldPrice,to:item.newPrice})]);
+            }
+          }
+          await client.query('COMMIT');
+          return json(res,200,{
+            message:mode==='availability'?'Наявність масово оновлено.':'Ціни масово оновлено.',
+            warehouse,
+            updated_count:changes.length,
+            skipped_count:missing.length,
+            skipped_product_ids:missing,
+            changes
+          });
+        }catch(error){
+          await client.query('ROLLBACK').catch(()=>{});
+          throw error;
+        }finally{
+          client.release();
+        }
+      }
+      const productMatch=url.pathname.match(/^\/api\/admin\/products\/([0-9a-f-]{36})$/i);
+      if (req.method === 'PATCH' && productMatch) {
+        const b=await readBody(req), id=productMatch[1];
+        if (b.is_top_product!==undefined||b.show_in_promotions!==undefined) await pool.query("update products set characteristics=coalesce(characteristics,'{}'::jsonb)||jsonb_strip_nulls(jsonb_build_object('vitrano_top_product',$1::boolean,'vitrano_show_promo',$2::boolean)),updated_at=now() where id=$3",[b.is_top_product===undefined?null:Boolean(b.is_top_product),b.show_in_promotions===undefined?null:Boolean(b.show_in_promotions),id]);
+        if (b.is_visible!==undefined) { await pool.query('update products set is_visible=$1,updated_at=now() where id=$2',[Boolean(b.is_visible),id]); if(Boolean(b.is_visible)) await pool.query('update categories set is_visible=true where id=(select category_id from products where id=$1)',[id]); }
+        if (b.name!==undefined) await pool.query('update products set name=$1,updated_at=now() where id=$2',[safeString(b.name,180),id]);
+        if (b.sku!==undefined) await pool.query('update products set sku=$1,updated_at=now() where id=$2',[safeString(b.sku,80)||null,id]);
+        if (b.description!==undefined) await pool.query('update products set description=$1,updated_at=now() where id=$2',[safeString(b.description,3000),id]);
+        if (b.promo_price!==undefined||b.promotion_start!==undefined||b.promotion_end!==undefined) { const raw=b.promo_price; const promo=raw===null||raw===''?null:Number(raw); if(raw!==undefined&&raw!==null&&raw!==''&&(!Number.isFinite(promo)||promo<0))return json(res,400,{error:'Некоректна акційна ціна.'}); const start=b.promotion_start?new Date(b.promotion_start):null,end=b.promotion_end?new Date(b.promotion_end):null; if(b.promotion_start&&Number.isNaN(start.getTime()))return json(res,400,{error:'Некоректна дата початку акції.'}); if(b.promotion_end&&Number.isNaN(end.getTime()))return json(res,400,{error:'Некоректна дата завершення акції.'}); if(start&&end&&end<=start)return json(res,400,{error:'Завершення акції має бути пізніше початку.'}); await pool.query('update products set promo_price=$1,promotion_start=$2,promotion_end=$3,updated_at=now() where id=$4',[raw===undefined?null:promo,b.promotion_start||null,b.promotion_end||null,id]); }
+        if (b.category!==undefined || b.categories!==undefined) { await ensureProductCategories(); const client=await pool.connect(); try { await client.query('BEGIN'); const names=Array.isArray(b.categories)&&b.categories.length?b.categories:(b.category?[b.category]:[]); const ids=await resolveProductCategoryIds(client,names); await client.query('delete from product_categories where product_id=$1',[id]); for(const categoryId of ids) await client.query('insert into product_categories(product_id,category_id) values($1,$2) on conflict do nothing',[id,categoryId]); await client.query('update products set category_id=$1,updated_at=now() where id=$2',[ids[0],id]); await client.query('COMMIT'); } catch(e) { await client.query('ROLLBACK').catch(()=>{}); throw e; } finally { client.release(); } }
+        if (b.main_image_url!==undefined) { const img=typeof b.main_image_url==='string' && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(b.main_image_url) && b.main_image_url.length<=1500000 ? b.main_image_url : safeString(b.main_image_url,1000); if(typeof img==='string'&&img.startsWith('data:image/')&&img.length>1500000)return json(res,400,{error:'Фото завелике. Виберіть менше фото.'}); await pool.query('update products set main_image_url=$1,updated_at=now() where id=$2',[img||null,id]); }
+        if (b.image_urls!==undefined) { if(!Array.isArray(b.image_urls)||b.image_urls.length>8||b.image_urls.some(x=>typeof x!=='string'||(!/^https:\/\//i.test(x)&&!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(x))||x.length>1500000)) return json(res,400,{error:'Фото: додайте до 8 коректних HTTPS-посилань або зображень у підтримуваному форматі.'}); await pool.query('update products set image_urls=$1,updated_at=now() where id=$2',[b.image_urls,id]); }
+        if (b.offer_id && (b.retail_price!==undefined||b.purchase_cost!==undefined||b.availability!==undefined)) {
+          if (b.retail_price!==undefined && (!Number.isFinite(Number(b.retail_price)) || Number(b.retail_price)<0)) return json(res,400,{error:'Некоректна ціна.'});
+          if (b.purchase_cost!==undefined && b.purchase_cost!==null && (!Number.isFinite(Number(b.purchase_cost)) || Number(b.purchase_cost)<0)) return json(res,400,{error:'Некоректна собівартість.'});
+          if (b.availability!==undefined && !['available','check','unavailable'].includes(b.availability)) return json(res,400,{error:'Некоректний статус наявності.'});
+          if (b.markup_type!==undefined && !['amount','percent'].includes(b.markup_type)) return json(res,400,{error:'Некоректний тип націнки.'});
+          if (b.markup_value!==undefined && (!Number.isFinite(Number(b.markup_value)) || Number(b.markup_value)<0)) return json(res,400,{error:'Некоректне значення націнки.'});
+          const offerUpdate=await pool.query(
+            'update supplier_offers set retail_price=coalesce($1,retail_price), purchase_cost=case when $2::boolean then $3::numeric else purchase_cost end, availability=coalesce($4,availability), updated_at=now() where id=$5 and product_id=$6',
+            [b.retail_price===undefined?null:Number(b.retail_price),b.purchase_cost!==undefined,b.purchase_cost===undefined||b.purchase_cost===null?null:Number(b.purchase_cost),b.availability||null,b.offer_id,id]
+          );
+          if(!offerUpdate.rowCount)return json(res,404,{error:'Пропозицію цього постачальника не знайдено для товару.'});
+          if (b.markup_type!==undefined && b.markup_value!==undefined) {
+            await pool.query("update products set characteristics=coalesce(characteristics,'{}'::jsonb)||jsonb_build_object('vitrano_markup',coalesce(characteristics->'vitrano_markup','{}'::jsonb)||jsonb_build_object($1::text,jsonb_build_object('type',$2::text,'value',$3::numeric))),updated_at=now() where id=$4",
+              [b.offer_id,b.markup_type,Number(b.markup_value),id]);
+          }
+        }
+        if (b.warehouse_names !== undefined) {
+          const wanted = [...new Set(Array.isArray(b.warehouse_names) ? b.warehouse_names : [])];
+          if (!wanted.length || wanted.some(n => !['Склад 1','Склад 2'].includes(n))) return json(res,400,{error:'Доступні лише Склад 1 та Склад 2.'});
+          const current = await pool.query(`select o.id,o.supplier_id,o.retail_price,o.purchase_cost,o.availability,o.is_active,s.name as supplier_name
+            from supplier_offers o join suppliers s on s.id=o.supplier_id where o.product_id=$1`,[id]);
+          const template = current.rows.find(o=>o.is_active) || current.rows[0];
+          if (!template) return json(res,400,{error:'Немає ціни для створення пропозиції на новому складі. Спочатку задайте ціну товару.'});
+          for (const warehouse of wanted) {
+            let supplier = await pool.query('select id from suppliers where name=$1 limit 1',[warehouse]);
+            if (!supplier.rowCount) supplier = await pool.query('insert into suppliers(name,is_active) values($1,true) returning id',[warehouse]);
+            const exists = current.rows.find(o=>o.supplier_name===warehouse);
+            if (exists) {
+              await pool.query('update supplier_offers set is_active=true,updated_at=now() where id=$1',[exists.id]);
+            } else {
+              await pool.query(`insert into supplier_offers(product_id,supplier_id,purchase_cost,retail_price,availability,is_active)
+                values($1,$2,$3,$4,$5,true)`,[id,supplier.rows[0].id,template.purchase_cost,template.retail_price,template.availability||'check']);
+            }
+          }
+          for (const offer of current.rows) {
+            if (/^Склад \d+$/.test(offer.supplier_name) && !wanted.includes(offer.supplier_name)) {
+              await pool.query('update supplier_offers set is_active=false,updated_at=now() where id=$1',[offer.id]);
+            }
+          }
+        }
+        await pool.query('insert into audit_log(action,entity_type,entity_id) values($1,$2,$3)',['product.update','product',id]);
+        return json(res,200,{message:'Зміни збережено.'});
+      }
+      if(req.method==='DELETE'&&productMatch){const id=productMatch[1];const client=await pool.connect();try{await client.query('BEGIN');const found=await client.query('select id,name from products where id=$1 for update',[id]);if(!found.rows.length){await client.query('ROLLBACK');return json(res,404,{error:'Товар не найден.'})}const linked=await client.query('select count(*)::int as count from order_items where product_id=$1',[id]);if(linked.rows[0].count>0){await client.query('ROLLBACK');return json(res,409,{error:'Товар уже есть в заказах. Вместо удаления скройте его от покупателей.'})}await client.query('delete from supplier_offers where product_id=$1',[id]);await client.query('delete from products where id=$1',[id]);await client.query('insert into audit_log(action,entity_type,entity_id,details) values($1,$2,$3,$4)',['product.delete','product',id,JSON.stringify({name:found.rows[0].name})]);await client.query('COMMIT');return json(res,200,{message:'Товар удалён.'})}catch(e){await client.query('ROLLBACK').catch(()=>{});throw e}finally{client.release()}}
+      const orderMatch=url.pathname.match(/^\/api\/admin\/orders\/([0-9a-f-]{36})$/i);
+      if(req.method==='PATCH'&&orderMatch){
+        const b=await readBody(req), allowed=['new','checking','confirmed','sent_to_supplier','shipped','delivered','cancelled','returned'];
+        if(!allowed.includes(b.status))return json(res,400,{error:'Некоректний статус замовлення.'});
+        const delivery=b.status==='shipped'?'shipped':b.status==='delivered'?'delivered':b.status==='returned'?'returned':b.status==='cancelled'?'not_shipped':null;
+        await pool.query('update orders set status=$1,ttn=coalesce($2,ttn),delivery_status=coalesce($3,delivery_status),updated_at=now() where id=$4',
+          [b.status,b.ttn?safeString(b.ttn,80):null,delivery,orderMatch[1]]);
+        await pool.query('insert into audit_log(action,entity_type,entity_id,details) values($1,$2,$3,$4)',['order.update','order',orderMatch[1],JSON.stringify({status:b.status,ttn:b.ttn||null})]);
+        return json(res,200,{message:'Замовлення оновлено.'});
+      }
+      if(req.method==='GET'&&url.pathname==='/api/admin/finance'){
+        await ensureManualSalesSchema();
+        const {rows}=await pool.query(`
+          with base as (
+            select o.id,'order'::text as kind,o.created_at,
+              (lower(trim(o.status)) not in ('cancelled','returned','скасовано','повернення','відмінено')) as included,
+              sum(i.unit_price*i.quantity) as gross_sales,
+              sum(coalesce(i.supplier_cost_snapshot,0)*i.quantity) as recorded_cost,
+              bool_or(i.supplier_cost_snapshot is null) as missing_cost,0::numeric(12,2) as expenses
+            from orders o join order_items i on i.order_id=o.id where o.archived_at is null
+            group by o.id,o.created_at,o.status
+            union all
+            select m.id,'manual_sale'::text,m.created_at,(m.status='completed'),
+              sum(i.unit_price*i.quantity),sum(i.purchase_cost_snapshot*i.quantity),
+              bool_or(i.purchase_cost_snapshot is null),m.expenses
+            from manual_sales m join manual_sale_items i on i.sale_id=m.id
+            group by m.id,m.created_at,m.status,m.expenses
+          ), periods as (
+            select 'today'::text as period, (now() at time zone 'Europe/Kyiv')::date as from_date
+            union all select 'week', date_trunc('week',now() at time zone 'Europe/Kyiv')::date
+            union all select 'month', date_trunc('month',now() at time zone 'Europe/Kyiv')::date
+          )
+          select p.period,
+            count(*) filter(where b.included and b.kind='order')::int as orders_count,
+            count(*) filter(where b.included and b.kind='manual_sale')::int as manual_sales_count,
+            coalesce(sum(b.gross_sales) filter(where b.included),0)::numeric(12,2) as gross_sales,
+            coalesce(sum(b.recorded_cost) filter(where b.included),0)::numeric(12,2) as recorded_cost,
+            coalesce(sum(b.gross_sales-b.recorded_cost-b.expenses) filter(where b.included),0)::numeric(12,2) as estimated_profit,
+            count(*) filter(where b.included and b.missing_cost)::int as orders_missing_cost
+          from periods p left join base b
+            on (b.created_at at time zone 'Europe/Kyiv')::date >= p.from_date
+            and (p.period<>'today' or (b.created_at at time zone 'Europe/Kyiv')::date=(now() at time zone 'Europe/Kyiv')::date)
+          group by p.period,p.from_date
+          order by case p.period when 'today' then 1 when 'week' then 2 else 3 end
+        `);
+        const metrics={};
+        for(const row of rows){
+          const missing=Number(row.orders_missing_cost)||0;
+          metrics[row.period]={orders_count:Number(row.orders_count)||0,manual_sales_count:Number(row.manual_sales_count)||0,
+            gross_sales:row.gross_sales,recorded_cost:row.recorded_cost,estimated_profit:row.estimated_profit,
+            profit:missing===0?row.estimated_profit:null,orders_missing_cost:missing,profit_is_complete:missing===0};
+        }
+        const activeOffers=await pool.query(`select count(*)::int as count from supplier_offers o join suppliers s on s.id=o.supplier_id
+          where o.is_active=true and s.is_active=true and o.availability='available' and o.purchase_cost is null`);
+        return json(res,200,{finance:metrics.today||{orders_count:0,manual_sales_count:0,gross_sales:'0.00',recorded_cost:'0.00',estimated_profit:'0.00',profit:'0.00',orders_missing_cost:0,profit_is_complete:true},
+          periods:metrics,active_offers_missing_cost:activeOffers.rows[0].count,
+          note:'Загальна фінансова статистика включає інтернет-замовлення та ручні продажі. Чистий прибуток враховує собівартість товарів і додаткові витрати ручних продажів.'});
+      }
+      return json(res,404,{error:'Адмін-маршрут не знайдено.'});
+    }
+    return json(res,404,{error:'Маршрут не знайдено'});
+  } catch (error) {
+    const status=Number(error.status)||500;
+    if(status>=500) console.error('API error:',error.message);
+    return json(res,status,{error:status===503?'Базу даних ще не підключено.':status>=500?'Помилка сервера. Спробуйте пізніше.':error.message});
+  }
+}
+// HTTP server startup is provided by render-server.js. Cloudflare Pages calls handle() directly.
+ for update of o
+          `,[offerIds]);
+          const byId=new Map(offers.map(x=>[String(x.id),x]));
+          if(offers.length!==offerIds.length) throw Object.assign(new Error('Одна з вибраних складських пропозицій більше недоступна. Оновіть форму.'),{status:409});
+          const prepared=[]; let gross=0,cost=0;
+          for(const item of normalized){
+            const offer=byId.get(item.offerId);
+            if(offer.purchase_cost===null) throw Object.assign(new Error('Для товару «'+offer.product_name+'» на складі «'+offer.warehouse_name+'» не задано закупівельну ціну. Спочатку заповніть собівартість у картці товару.'),{status:400});
+            const purchaseCost=Number(offer.purchase_cost);
+            const unitPrice=item.unitPrice===null?(offer.retail_price===null?null:Number(offer.retail_price)):item.unitPrice;
+            if(unitPrice===null||!Number.isFinite(unitPrice)||unitPrice<0) throw Object.assign(new Error('Для товару «'+offer.product_name+'» вкажіть ціну продажу.'),{status:400});
+            gross+=unitPrice*item.quantity; cost+=purchaseCost*item.quantity;
+            prepared.push({offer,quantity:item.quantity,unitPrice,purchaseCost});
+          }
+          const {rows:sales}=await client.query('insert into manual_sales(source,source_other,customer_name,notes,expenses,status) values($1,$2,$3,$4,$5,$6) returning id,sale_number,created_at',
+            [source,source==='Інше'?sourceOther:null,customer,notes,expenses,'completed']);
+          const sale=sales[0];
+          for(const item of prepared){
+            await client.query('insert into manual_sale_items(sale_id,product_id,offer_id,supplier_id,product_name_snapshot,warehouse_name_snapshot,purchase_cost_snapshot,unit_price,quantity) values($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+              [sale.id,item.offer.product_id,item.offer.id,item.offer.supplier_id,item.offer.product_name,item.offer.warehouse_name,item.purchaseCost,item.unitPrice,item.quantity]);
+          }
+          const profit=Number((gross-cost-expenses).toFixed(2));
+          await client.query('insert into audit_log(action,entity_type,entity_id,details) values($1,$2,$3,$4)',
+            ['manual_sale.create','manual_sale',sale.id,JSON.stringify({source,source_other:source==='Інше'?sourceOther:null,items:prepared.length,gross_sales:Number(gross.toFixed(2)),recorded_cost:Number(cost.toFixed(2)),expenses,profit})]);
+          await client.query('COMMIT');
+          return json(res,201,{sale:{id:sale.id,sale_number:sale.sale_number,source,source_other:source==='Інше'?sourceOther:null,gross_sales:Number(gross.toFixed(2)),recorded_cost:Number(cost.toFixed(2)),expenses,profit,created_at:sale.created_at},message:'Ручний продаж збережено та включено до загальної фінансової статистики.'});
+        } catch(e) { await client.query('ROLLBACK').catch(()=>{}); throw e; }
+        finally { client.release(); }
+      }
+      if (req.method === 'GET' && url.pathname === '/api/admin/orders/archive') {
+        const {rows}=await pool.query(`select o.*,s.name as supplier_name,coalesce((select json_agg(json_build_object('name',i.product_name_snapshot,'quantity',i.quantity,'unit_price',i.unit_price,'line_total',i.line_total)) from order_items i where i.order_id=o.id),'[]'::json) as items from orders o left join suppliers s on s.id=o.supplier_id where o.archived_at is not null order by o.created_at desc limit 1000`);
+        return json(res,200,{orders:rows,count:rows.length});
+      }
+      if (req.method === 'GET' && url.pathname === '/api/admin/orders') {
+        const {rows}=await pool.query(`select o.*,s.name as supplier_name,coalesce((select json_agg(json_build_object('name',i.product_name_snapshot,'quantity',i.quantity,'unit_price',i.unit_price,'line_total',i.line_total)) from order_items i where i.order_id=o.id),'[]'::json) as items from orders o left join suppliers s on s.id=o.supplier_id where o.archived_at is null order by o.created_at desc limit 300`);
+        return json(res,200,{orders:rows});
+      }
+      if (req.method === 'POST' && url.pathname === '/api/admin/suppliers/visibility') {
+        const b=await readBody(req), name=safeString(b.name,100), visible=b.visible===true;
+        if(!['Склад 1','Склад 2'].includes(name)) return json(res,400,{error:'Доступні лише Склад 1 та Склад 2.'});
+        const result=await pool.query('update suppliers set is_active=$1 where name=$2 returning id,name,is_active,min_order_items',[visible,name]);
+        if(!result.rowCount) return json(res,404,{error:'Склад не знайдено в налаштуваннях.'});
+        return json(res,200,{supplier:result.rows[0],message:visible?'Склад знову показується покупцям.':'Склад приховано від покупців.'});
+      }
+      if (req.method === 'POST' && url.pathname === '/api/admin/suppliers/create') {
+        const b=await readBody(req), name=safeString(b.name,100), min=Math.floor(Number(b.min_order_items));
+        if(!['Склад 1','Склад 2'].includes(name)||!Number.isInteger(min)||min<1||min>100) return json(res,400,{error:'Налаштовувати можна лише Склад 1 та Склад 2. Мінімум — від 1 до 100 товарів.'});
+        let existing=await pool.query('select id from suppliers where name=$1 order by created_at limit 1',[name]);
+        let result;
+        if(existing.rowCount) result=await pool.query('update suppliers set min_order_items=$1,updated_at=now() where id=$2 returning id,name,is_active,min_order_items',[min,existing.rows[0].id]);
+        else result=await pool.query('insert into suppliers(name,is_active,min_order_items) values($1,false,$2) returning id,name,is_active,min_order_items',[name,min]);
+        return json(res,200,{supplier:result.rows[0],message:'Налаштування складу збережено. Увімкніть його, коли асортимент буде готовий.'});
+      }
+      if (req.method === 'POST' && url.pathname === '/api/admin/suppliers/offers') {
+        const b=await readBody(req), productId=safeString(b.product_id,50), name=safeString(b.warehouse_name,100), price=Number(b.retail_price), cost=b.purchase_cost==null||b.purchase_cost===''?null:Number(b.purchase_cost), availability=['available','check','unavailable'].includes(b.availability)?b.availability:'check';
+        if(!['Склад 1','Склад 2'].includes(name)||!productId||!Number.isFinite(price)||price<=0||(cost!==null&&(!Number.isFinite(cost)||cost<0))) return json(res,400,{error:'Доступні лише Склад 1 та Склад 2. Перевірте товар, ціну продажу та собівартість.'});
+        const supplier=await pool.query('select id,name from suppliers where name=$1 order by created_at limit 1',[name]);
+        if(!supplier.rowCount) return json(res,404,{error:'Спочатку створіть склад.'});
+        const product=await pool.query('select id,name from products where id=$1',[productId]);
+        if(!product.rowCount) return json(res,404,{error:'Існуючий товар не знайдено.'});
+        const offer=await pool.query("insert into supplier_offers(product_id,supplier_id,purchase_cost,retail_price,availability,is_active) values($1,$2,$3,$4,$5,true) on conflict(product_id,supplier_id) do update set purchase_cost=excluded.purchase_cost,retail_price=excluded.retail_price,availability=excluded.availability,is_active=true,updated_at=now() returning id,product_id,supplier_id,retail_price,purchase_cost,availability,is_active",[productId,supplier.rows[0].id,cost,price,availability]);
+        await pool.query('insert into audit_log(action,entity_type,entity_id,details) values($1,$2,$3,$4)',['warehouse.offer.assign','product',productId,JSON.stringify({warehouse:name,offer_id:offer.rows[0].id})]);
+        return json(res,200,{offer:offer.rows[0],product:product.rows[0],warehouse_name:name,message:'Існуючий товар додано на '+name+' без створення дублікату.'});
+      }
+      if (req.method === 'GET' && url.pathname === '/api/admin/suppliers') {
+        const {rows}=await pool.query("select id,name,contact_name,phone,messenger,is_active,notes,min_order_items,created_at from suppliers where name <> 'Склад 3' order by created_at desc");
+        return json(res,200,{suppliers:rows});
+      }
+      if (req.method === 'POST' && url.pathname === '/api/admin/products') {
+        const b=await readBody(req), name=safeString(b.name,180), category=safeString(b.category,100), categoryNames=Array.isArray(b.categories)&&b.categories.length?b.categories:[category], mode=safeString(b.supplier_mode,40);
+        const price1=b.price_1==null||b.price_1===''?null:Number(b.price_1), price2=b.price_2==null||b.price_2===''?null:Number(b.price_2);
+        const cost1=b.purchase_cost_1===''||b.purchase_cost_1==null?null:Number(b.purchase_cost_1), cost2=b.purchase_cost_2===''||b.purchase_cost_2==null?null:Number(b.purchase_cost_2), cost=b.purchase_cost===''||b.purchase_cost==null?null:Number(b.purchase_cost);
+        const warehouseModes={'Склад 1':['Склад 1'],'Склад 2':['Склад 2'],'both':['Склад 1','Склад 2']};
+        const warehouses=warehouseModes[mode]||[];
+        const prices={'Склад 1':price1,'Склад 2':price2};
+        const costs={'Склад 1':(cost1===null?cost:cost1),'Склад 2':(cost2===null?cost:cost2)};
+        if(name.length<2||!categoryNames.some(x=>safeString(x,100))||!warehouses.length||warehouses.some(w=>!Number.isFinite(prices[w])||prices[w]<=0)||(cost!==null&&(!Number.isFinite(cost)||cost<0))||warehouses.some(w=>costs[w]!==null&&(!Number.isFinite(costs[w])||costs[w]<0))) return json(res,400,{error:'Перевірте назву, склад, ціну продажу та собівартість для кожного обраного складу.'});
+        const slug=(safeString(b.slug,180)||name).toLowerCase().normalize('NFKD').replace(/[^a-z0-9а-яіїєґ]+/gi,'-').replace(/^-|-$/g,'').slice(0,170)+'-'+Date.now().toString(36);
+        const client=await pool.connect();
+        try {
+          await client.query('BEGIN');
+          const categoryIds=await resolveProductCategoryIds(client,categoryNames); const cat={rows:[{id:categoryIds[0]}]};
+          const p=await client.query('insert into products(sku,name,slug,description,category_id,image_urls,main_image_url,is_visible) values($1,$2,$3,$4,$5,$6,$7,$8) returning id',
+            [safeString(b.sku,80)||null,name,slug,safeString(b.description,3000),cat.rows[0].id,Array.isArray(b.image_urls)?b.image_urls.filter(x=>typeof x==='string'&&/^https:\/\//.test(x)).slice(0,8):[],(typeof b.main_image_url==='string' && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(b.main_image_url) && b.main_image_url.length<=1500000 ? b.main_image_url : safeString(b.main_image_url,1000))||null,b.is_visible===true]);
+          for (const categoryId of categoryIds) await client.query('insert into product_categories(product_id,category_id) values($1,$2) on conflict do nothing',[p.rows[0].id,categoryId]);
+          for (const warehouse of warehouses) {
+            let sup=await client.query('select id from suppliers where name=$1 order by created_at limit 1',[warehouse]);
+            if(!sup.rows.length) sup=await client.query('insert into suppliers(name) values($1) returning id',[warehouse]);
+            const price=prices[warehouse], offerCost=costs[warehouse];
+            const offer=await client.query('insert into supplier_offers(product_id,supplier_id,purchase_cost,retail_price,availability,is_active) values($1,$2,$3,$4,$5,true) returning id',
+              [p.rows[0].id,sup.rows[0].id,offerCost,price,['available','check','unavailable'].includes(b.availability)?b.availability:'check']);
+            if (b.markup_type && ['amount','percent'].includes(b.markup_type) && Number.isFinite(Number(b.markup_value)) && Number(b.markup_value)>=0) {
+              await client.query("update products set characteristics=coalesce(characteristics,'{}'::jsonb)||jsonb_build_object('vitrano_markup',coalesce(characteristics->'vitrano_markup','{}'::jsonb)||jsonb_build_object($1::text,jsonb_build_object('type',$2::text,'value',$3::numeric))) where id=$4",
+                [offer.rows[0].id,b.markup_type,Number(b.markup_value),p.rows[0].id]);
+            }
+          }
+          await client.query('insert into audit_log(action,entity_type,entity_id,details) values($1,$2,$3,$4)', ['product.create','product',p.rows[0].id,JSON.stringify({name})]);
+          await client.query('COMMIT');
+          return json(res,201,{id:p.rows[0].id,message:'Товар створено.'});
+        } catch(e){await client.query('ROLLBACK').catch(()=>{});throw e;} finally{client.release();}
+      }
+      const productFullMatch=url.pathname.match(new RegExp('^/api/admin/products/([0-9a-f-]{36})/full$','i'));
+      if(req.method==='PATCH'&&productFullMatch){
+        const b=await readBody(req),id=productFullMatch[1];
+        const name=safeString(b.name,180),description=safeString(b.description,3000);
+        const categories=Array.isArray(b.categories)?b.categories:[b.category];
+        if(name.length<2)return json(res,400,{error:'Вкажіть назву товару довжиною щонайменше 2 символи.'});
+        if(!Array.isArray(categories)||!categories.length||categories.some(x=>!safeString(x,100)))return json(res,400,{error:'Оберіть щонайменше одну категорію товару.'});
+        const rawPromo=b.promo_price;
+        const promo=rawPromo===null||rawPromo===''||rawPromo===undefined?null:Number(rawPromo);
+        if(rawPromo!==null&&rawPromo!==''&&rawPromo!==undefined&&(!Number.isFinite(promo)||promo<0))return json(res,400,{error:'Некоректна акційна ціна.'});
+        const start=b.promotion_start?new Date(b.promotion_start):null;
+        const end=b.promotion_end?new Date(b.promotion_end):null;
+        if(b.promotion_start&&Number.isNaN(start.getTime()))return json(res,400,{error:'Некоректна дата початку акції.'});
+        if(b.promotion_end&&Number.isNaN(end.getTime()))return json(res,400,{error:'Некоректна дата завершення акції.'});
+        if(start&&end&&end<=start)return json(res,400,{error:'Завершення акції має бути пізніше початку.'});
+        const mainImage=b.main_image_url===null?'':(typeof b.main_image_url==='string'?b.main_image_url:'');
+        if(mainImage&&(!/^https:\/\//i.test(mainImage)&&!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(mainImage)))return json(res,400,{error:'Головне фото має бути HTTPS-посиланням або JPG, PNG чи WebP.'});
+        if(mainImage.length>1500000)return json(res,400,{error:'Фото завелике. Виберіть менше фото.'});
+        const imageUrls=Array.isArray(b.image_urls)?b.image_urls:[];
+        if(imageUrls.length>8||imageUrls.some(x=>typeof x!=='string'||(!/^https:\/\//i.test(x)&&!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(x))||x.length>1500000))return json(res,400,{error:'Фото: додайте до 8 коректних HTTPS-посилань або зображень JPG, PNG чи WebP.'});
+        const allowedWarehouses=['Склад 1','Склад 2'];
+        const warehouses=Array.isArray(b.warehouses)?b.warehouses:[];
+        if(!warehouses.length||warehouses.some(w=>!allowedWarehouses.includes(w.name)))return json(res,400,{error:'Оберіть щонайменше один склад.'});
+        if(new Set(warehouses.map(w=>w.name)).size!==warehouses.length)return json(res,400,{error:'Склад не можна додавати двічі.'});
+        for(const w of warehouses){
+          const retail=Number(w.retail_price),cost=w.purchase_cost===null||w.purchase_cost===''?null:Number(w.purchase_cost);
+          const markup=Number(w.markup_value);
+          if(!Number.isFinite(retail)||retail<=0)return json(res,400,{error:'Вкажіть ціну продажу більше нуля для '+w.name+'.'});
+          if(cost!==null&&(!Number.isFinite(cost)||cost<0))return json(res,400,{error:'Некоректна собівартість для '+w.name+'.'});
+          if(!['available','check','unavailable'].includes(w.availability))return json(res,400,{error:'Некоректна наявність для '+w.name+'.'});
+          if(!['amount','percent'].includes(w.markup_type)||!Number.isFinite(markup)||markup<0)return json(res,400,{error:'Перевірте тип і значення націнки для '+w.name+'.'});
+        }
+        await ensureProductCategories();
+        const client=await pool.connect();
+        try{
+          await client.query('BEGIN');
+          const found=await client.query('select id from products where id=$1 for update',[id]);
+          if(!found.rowCount){await client.query('ROLLBACK');return json(res,404,{error:'Товар не знайдено.'});}
+          const categoryIds=await resolveProductCategoryIds(client,categories);
+          await client.query('delete from product_categories where product_id=$1',[id]);
+          for(const categoryId of categoryIds)await client.query('insert into product_categories(product_id,category_id) values($1,$2) on conflict do nothing',[id,categoryId]);
+          await client.query(`update products set name=$2,description=$3,is_visible=$4,promo_price=$5,promotion_start=$6,promotion_end=$7,main_image_url=$8,image_urls=$9,category_id=$10,characteristics=coalesce(characteristics,'{}'::jsonb)||jsonb_strip_nulls(jsonb_build_object('vitrano_top_product',$11::boolean,'vitrano_show_promo',$12::boolean)),updated_at=now() where id=$1`,
+            [id,name,description,b.is_visible===true||b.is_visible==='true',promo,start,end,mainImage||null,imageUrls,categoryIds[0],Boolean(b.is_top_product),Boolean(b.show_in_promotions)]);
+          if(b.is_visible===true||b.is_visible==='true')await client.query('update categories set is_visible=true where id=any($1::uuid[])',[categoryIds]);
+          const allowedNames=['Склад 1','Склад 2'],activeNames=warehouses.map(w=>w.name);
+          await client.query(`update supplier_offers o set is_active=false,updated_at=now() from suppliers s where o.supplier_id=s.id and o.product_id=$1 and s.name=any($2::text[]) and not (s.name=any($3::text[]))`,[id,allowedNames,activeNames]);
+          for(const w of warehouses){
+            let supplier=await client.query('select id from suppliers where name=$1 limit 1',[w.name]);
+            if(!supplier.rowCount){
+              const minimum=w.name==='Склад 2'?2:3;
+              supplier=await client.query('insert into suppliers(name,is_active,min_order_items) values($1,true,$2) returning id',[w.name,minimum]);
+            }
+            const retail=Number(w.retail_price),cost=w.purchase_cost===null||w.purchase_cost===''?null:Number(w.purchase_cost);
+            const offer=await client.query(`insert into supplier_offers(product_id,supplier_id,purchase_cost,retail_price,availability,is_active)
+              values($1,$2,$3,$4,$5,true)
+              on conflict(product_id,supplier_id) do update set purchase_cost=excluded.purchase_cost,retail_price=excluded.retail_price,availability=excluded.availability,is_active=true,updated_at=now()
+              returning id`,[id,supplier.rows[0].id,cost,retail,w.availability]);
+            await client.query(`update products set characteristics=jsonb_set(coalesce(characteristics,'{}'::jsonb),'{vitrano_markup}',coalesce(characteristics->'vitrano_markup','{}'::jsonb)||jsonb_build_object($2::text,jsonb_build_object('type',$3::text,'value',$4::numeric)),true),updated_at=now() where id=$1`,
+              [id,offer.rows[0].id,w.markup_type,Number(w.markup_value)]);
+          }
+          await client.query('insert into audit_log(action,entity_type,entity_id) values($1,$2,$3)',['product.update','product',id]);
+          await client.query('COMMIT');
+          return json(res,200,{message:'Зміни товару збережено.',id});
+        }catch(error){await client.query('ROLLBACK').catch(()=>{});throw error;}
+        finally{client.release();}
+      }
+      if (req.method === 'POST' && url.pathname === '/api/admin/products/bulk') {
+        const b=await readBody(req);
+        const ids=Array.isArray(b.product_ids)?[...new Set(b.product_ids.filter(id=>typeof id==='string'&&/^[0-9a-f-]{36}$/i.test(id)))]:[];
+        const warehouse=safeString(b.warehouse,30);
+        const mode=b.mode;
+        if(!ids.length||ids.length>200)return json(res,400,{error:'Оберіть від 1 до 200 товарів.'});
+        if(!['Склад 1','Склад 2'].includes(warehouse))return json(res,400,{error:'Доступні лише Склад 1 та Склад 2.'});
+        if(!['availability','price'].includes(mode))return json(res,400,{error:'Оберіть дію: наявність або ціна.'});
+        let availability=null, adjustmentType=null, direction=null, value=null;
+        if(mode==='availability'){
+          availability=b.availability;
+          if(!['available','check','unavailable'].includes(availability))return json(res,400,{error:'Оберіть коректний статус наявності.'});
+        }else{
+          adjustmentType=b.adjustment_type;
+          direction=b.direction;
+          value=Number(b.value);
+          if(!['amount','percent'].includes(adjustmentType))return json(res,400,{error:'Некоректний тип зміни ціни.'});
+          if(!['increase','decrease'].includes(direction))return json(res,400,{error:'Оберіть збільшення або зменшення.'});
+          if(!Number.isFinite(value)||value<=0||value>(adjustmentType==='percent'?500:100000))return json(res,400,{error:'Вкажіть коректне значення зміни ціни.'});
+        }
+        const client=await pool.connect();
+        try{
+          await client.query('BEGIN');
+          const {rows}=await client.query(`select o.id,o.product_id,o.retail_price,o.availability,p.name
+            from supplier_offers o
+            join products p on p.id=o.product_id
+            join suppliers s on s.id=o.supplier_id
+            where o.product_id=any($1::uuid[]) and s.name=$2 and s.is_active=true and o.is_active=true
+            for update of o`,[ids,warehouse]);
+          const foundIds=new Set(rows.map(row=>row.product_id));
+          const missing=ids.filter(id=>!foundIds.has(id));
+          const changes=[];
+          if(mode==='availability'){
+            for(const row of rows){
+              await client.query('update supplier_offers set availability=$1,updated_at=now() where id=$2',[availability,row.id]);
+              changes.push({id:row.product_id,name:row.name,old_value:row.availability,new_value:availability});
+              await client.query('insert into audit_log(action,entity_type,entity_id,details) values($1,$2,$3,$4)',
+                ['product.bulk_availability','product',row.product_id,JSON.stringify({warehouse,from:row.availability,to:availability})]);
+            }
+          }else{
+            const calculated=rows.map(row=>{
+              const oldPrice=Number(row.retail_price);
+              if(!Number.isFinite(oldPrice)||oldPrice<=0)return {row,error:'Ціна не задана'};
+              const delta=adjustmentType==='percent'?oldPrice*value/100:value;
+              const raw=direction==='increase'?oldPrice+delta:oldPrice-delta;
+              const newPrice=Math.round((raw+Number.EPSILON)*100)/100;
+              if(!Number.isFinite(newPrice)||newPrice<=0)return {row,error:'Нова ціна буде нульовою або від’ємною'};
+              return {row,oldPrice,newPrice};
+            });
+            const invalid=calculated.filter(x=>x.error);
+            if(invalid.length){
+              await client.query('ROLLBACK');
+              return json(res,400,{error:'Зміна скасована: для товару «'+invalid[0].row.name+'» '+invalid[0].error.toLowerCase()+'. Зміни не застосовано.',invalid_count:invalid.length});
+            }
+            for(const item of calculated){
+              await client.query('update supplier_offers set retail_price=$1,updated_at=now() where id=$2',[item.newPrice,item.row.id]);
+              changes.push({id:item.row.product_id,name:item.row.name,old_value:item.oldPrice,new_value:item.newPrice});
+              await client.query('insert into audit_log(action,entity_type,entity_id,details) values($1,$2,$3,$4)',
+                ['product.bulk_price','product',item.row.product_id,JSON.stringify({warehouse,adjustment_type:adjustmentType,direction,value,from:item.oldPrice,to:item.newPrice})]);
+            }
+          }
+          await client.query('COMMIT');
+          return json(res,200,{
+            message:mode==='availability'?'Наявність масово оновлено.':'Ціни масово оновлено.',
+            warehouse,
+            updated_count:changes.length,
+            skipped_count:missing.length,
+            skipped_product_ids:missing,
+            changes
+          });
+        }catch(error){
+          await client.query('ROLLBACK').catch(()=>{});
+          throw error;
+        }finally{
+          client.release();
+        }
+      }
+      const productMatch=url.pathname.match(/^\/api\/admin\/products\/([0-9a-f-]{36})$/i);
+      if (req.method === 'PATCH' && productMatch) {
+        const b=await readBody(req), id=productMatch[1];
+        if (b.is_top_product!==undefined||b.show_in_promotions!==undefined) await pool.query("update products set characteristics=coalesce(characteristics,'{}'::jsonb)||jsonb_strip_nulls(jsonb_build_object('vitrano_top_product',$1::boolean,'vitrano_show_promo',$2::boolean)),updated_at=now() where id=$3",[b.is_top_product===undefined?null:Boolean(b.is_top_product),b.show_in_promotions===undefined?null:Boolean(b.show_in_promotions),id]);
+        if (b.is_visible!==undefined) { await pool.query('update products set is_visible=$1,updated_at=now() where id=$2',[Boolean(b.is_visible),id]); if(Boolean(b.is_visible)) await pool.query('update categories set is_visible=true where id=(select category_id from products where id=$1)',[id]); }
+        if (b.name!==undefined) await pool.query('update products set name=$1,updated_at=now() where id=$2',[safeString(b.name,180),id]);
+        if (b.sku!==undefined) await pool.query('update products set sku=$1,updated_at=now() where id=$2',[safeString(b.sku,80)||null,id]);
+        if (b.description!==undefined) await pool.query('update products set description=$1,updated_at=now() where id=$2',[safeString(b.description,3000),id]);
+        if (b.promo_price!==undefined||b.promotion_start!==undefined||b.promotion_end!==undefined) { const raw=b.promo_price; const promo=raw===null||raw===''?null:Number(raw); if(raw!==undefined&&raw!==null&&raw!==''&&(!Number.isFinite(promo)||promo<0))return json(res,400,{error:'Некоректна акційна ціна.'}); const start=b.promotion_start?new Date(b.promotion_start):null,end=b.promotion_end?new Date(b.promotion_end):null; if(b.promotion_start&&Number.isNaN(start.getTime()))return json(res,400,{error:'Некоректна дата початку акції.'}); if(b.promotion_end&&Number.isNaN(end.getTime()))return json(res,400,{error:'Некоректна дата завершення акції.'}); if(start&&end&&end<=start)return json(res,400,{error:'Завершення акції має бути пізніше початку.'}); await pool.query('update products set promo_price=$1,promotion_start=$2,promotion_end=$3,updated_at=now() where id=$4',[raw===undefined?null:promo,b.promotion_start||null,b.promotion_end||null,id]); }
+        if (b.category!==undefined || b.categories!==undefined) { await ensureProductCategories(); const client=await pool.connect(); try { await client.query('BEGIN'); const names=Array.isArray(b.categories)&&b.categories.length?b.categories:(b.category?[b.category]:[]); const ids=await resolveProductCategoryIds(client,names); await client.query('delete from product_categories where product_id=$1',[id]); for(const categoryId of ids) await client.query('insert into product_categories(product_id,category_id) values($1,$2) on conflict do nothing',[id,categoryId]); await client.query('update products set category_id=$1,updated_at=now() where id=$2',[ids[0],id]); await client.query('COMMIT'); } catch(e) { await client.query('ROLLBACK').catch(()=>{}); throw e; } finally { client.release(); } }
+        if (b.main_image_url!==undefined) { const img=typeof b.main_image_url==='string' && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(b.main_image_url) && b.main_image_url.length<=1500000 ? b.main_image_url : safeString(b.main_image_url,1000); if(typeof img==='string'&&img.startsWith('data:image/')&&img.length>1500000)return json(res,400,{error:'Фото завелике. Виберіть менше фото.'}); await pool.query('update products set main_image_url=$1,updated_at=now() where id=$2',[img||null,id]); }
+        if (b.image_urls!==undefined) { if(!Array.isArray(b.image_urls)||b.image_urls.length>8||b.image_urls.some(x=>typeof x!=='string'||(!/^https:\/\//i.test(x)&&!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(x))||x.length>1500000)) return json(res,400,{error:'Фото: додайте до 8 коректних HTTPS-посилань або зображень у підтримуваному форматі.'}); await pool.query('update products set image_urls=$1,updated_at=now() where id=$2',[b.image_urls,id]); }
+        if (b.offer_id && (b.retail_price!==undefined||b.purchase_cost!==undefined||b.availability!==undefined)) {
+          if (b.retail_price!==undefined && (!Number.isFinite(Number(b.retail_price)) || Number(b.retail_price)<0)) return json(res,400,{error:'Некоректна ціна.'});
+          if (b.purchase_cost!==undefined && b.purchase_cost!==null && (!Number.isFinite(Number(b.purchase_cost)) || Number(b.purchase_cost)<0)) return json(res,400,{error:'Некоректна собівартість.'});
+          if (b.availability!==undefined && !['available','check','unavailable'].includes(b.availability)) return json(res,400,{error:'Некоректний статус наявності.'});
+          if (b.markup_type!==undefined && !['amount','percent'].includes(b.markup_type)) return json(res,400,{error:'Некоректний тип націнки.'});
+          if (b.markup_value!==undefined && (!Number.isFinite(Number(b.markup_value)) || Number(b.markup_value)<0)) return json(res,400,{error:'Некоректне значення націнки.'});
+          const offerUpdate=await pool.query(
+            'update supplier_offers set retail_price=coalesce($1,retail_price), purchase_cost=case when $2::boolean then $3::numeric else purchase_cost end, availability=coalesce($4,availability), updated_at=now() where id=$5 and product_id=$6',
+            [b.retail_price===undefined?null:Number(b.retail_price),b.purchase_cost!==undefined,b.purchase_cost===undefined||b.purchase_cost===null?null:Number(b.purchase_cost),b.availability||null,b.offer_id,id]
+          );
+          if(!offerUpdate.rowCount)return json(res,404,{error:'Пропозицію цього постачальника не знайдено для товару.'});
+          if (b.markup_type!==undefined && b.markup_value!==undefined) {
+            await pool.query("update products set characteristics=coalesce(characteristics,'{}'::jsonb)||jsonb_build_object('vitrano_markup',coalesce(characteristics->'vitrano_markup','{}'::jsonb)||jsonb_build_object($1::text,jsonb_build_object('type',$2::text,'value',$3::numeric))),updated_at=now() where id=$4",
+              [b.offer_id,b.markup_type,Number(b.markup_value),id]);
+          }
+        }
+        if (b.warehouse_names !== undefined) {
+          const wanted = [...new Set(Array.isArray(b.warehouse_names) ? b.warehouse_names : [])];
+          if (!wanted.length || wanted.some(n => !['Склад 1','Склад 2'].includes(n))) return json(res,400,{error:'Доступні лише Склад 1 та Склад 2.'});
+          const current = await pool.query(`select o.id,o.supplier_id,o.retail_price,o.purchase_cost,o.availability,o.is_active,s.name as supplier_name
+            from supplier_offers o join suppliers s on s.id=o.supplier_id where o.product_id=$1`,[id]);
+          const template = current.rows.find(o=>o.is_active) || current.rows[0];
+          if (!template) return json(res,400,{error:'Немає ціни для створення пропозиції на новому складі. Спочатку задайте ціну товару.'});
+          for (const warehouse of wanted) {
+            let supplier = await pool.query('select id from suppliers where name=$1 limit 1',[warehouse]);
+            if (!supplier.rowCount) supplier = await pool.query('insert into suppliers(name,is_active) values($1,true) returning id',[warehouse]);
+            const exists = current.rows.find(o=>o.supplier_name===warehouse);
+            if (exists) {
+              await pool.query('update supplier_offers set is_active=true,updated_at=now() where id=$1',[exists.id]);
+            } else {
+              await pool.query(`insert into supplier_offers(product_id,supplier_id,purchase_cost,retail_price,availability,is_active)
+                values($1,$2,$3,$4,$5,true)`,[id,supplier.rows[0].id,template.purchase_cost,template.retail_price,template.availability||'check']);
+            }
+          }
+          for (const offer of current.rows) {
+            if (/^Склад \d+$/.test(offer.supplier_name) && !wanted.includes(offer.supplier_name)) {
+              await pool.query('update supplier_offers set is_active=false,updated_at=now() where id=$1',[offer.id]);
+            }
+          }
+        }
+        await pool.query('insert into audit_log(action,entity_type,entity_id) values($1,$2,$3)',['product.update','product',id]);
+        return json(res,200,{message:'Зміни збережено.'});
+      }
+      if(req.method==='DELETE'&&productMatch){const id=productMatch[1];const client=await pool.connect();try{await client.query('BEGIN');const found=await client.query('select id,name from products where id=$1 for update',[id]);if(!found.rows.length){await client.query('ROLLBACK');return json(res,404,{error:'Товар не найден.'})}const linked=await client.query('select count(*)::int as count from order_items where product_id=$1',[id]);if(linked.rows[0].count>0){await client.query('ROLLBACK');return json(res,409,{error:'Товар уже есть в заказах. Вместо удаления скройте его от покупателей.'})}await client.query('delete from supplier_offers where product_id=$1',[id]);await client.query('delete from products where id=$1',[id]);await client.query('insert into audit_log(action,entity_type,entity_id,details) values($1,$2,$3,$4)',['product.delete','product',id,JSON.stringify({name:found.rows[0].name})]);await client.query('COMMIT');return json(res,200,{message:'Товар удалён.'})}catch(e){await client.query('ROLLBACK').catch(()=>{});throw e}finally{client.release()}}
+      const orderMatch=url.pathname.match(/^\/api\/admin\/orders\/([0-9a-f-]{36})$/i);
+      if(req.method==='PATCH'&&orderMatch){
+        const b=await readBody(req), allowed=['new','checking','confirmed','sent_to_supplier','shipped','delivered','cancelled','returned'];
+        if(!allowed.includes(b.status))return json(res,400,{error:'Некоректний статус замовлення.'});
+        const delivery=b.status==='shipped'?'shipped':b.status==='delivered'?'delivered':b.status==='returned'?'returned':b.status==='cancelled'?'not_shipped':null;
+        await pool.query('update orders set status=$1,ttn=coalesce($2,ttn),delivery_status=coalesce($3,delivery_status),updated_at=now() where id=$4',
+          [b.status,b.ttn?safeString(b.ttn,80):null,delivery,orderMatch[1]]);
+        await pool.query('insert into audit_log(action,entity_type,entity_id,details) values($1,$2,$3,$4)',['order.update','order',orderMatch[1],JSON.stringify({status:b.status,ttn:b.ttn||null})]);
+        return json(res,200,{message:'Замовлення оновлено.'});
+      }
+      if(req.method==='GET'&&url.pathname==='/api/admin/finance'){
+        await ensureManualSalesSchema();
+        const {rows}=await pool.query(`
+          with base as (
+            select o.id,'order'::text as kind,o.created_at,
+              (lower(trim(o.status)) not in ('cancelled','returned','скасовано','повернення','відмінено')) as included,
+              sum(i.unit_price*i.quantity) as gross_sales,
+              sum(coalesce(i.supplier_cost_snapshot,0)*i.quantity) as recorded_cost,
+              bool_or(i.supplier_cost_snapshot is null) as missing_cost,0::numeric(12,2) as expenses
+            from orders o join order_items i on i.order_id=o.id where o.archived_at is null
+            group by o.id,o.created_at,o.status
+            union all
+            select m.id,'manual_sale'::text,m.created_at,(m.status='completed'),
+              sum(i.unit_price*i.quantity),sum(i.purchase_cost_snapshot*i.quantity),
+              bool_or(i.purchase_cost_snapshot is null),m.expenses
+            from manual_sales m join manual_sale_items i on i.sale_id=m.id
+            group by m.id,m.created_at,m.status,m.expenses
+          ), periods as (
+            select 'today'::text as period, (now() at time zone 'Europe/Kyiv')::date as from_date
+            union all select 'week', date_trunc('week',now() at time zone 'Europe/Kyiv')::date
+            union all select 'month', date_trunc('month',now() at time zone 'Europe/Kyiv')::date
+          )
+          select p.period,
+            count(*) filter(where b.included and b.kind='order')::int as orders_count,
+            count(*) filter(where b.included and b.kind='manual_sale')::int as manual_sales_count,
+            coalesce(sum(b.gross_sales) filter(where b.included),0)::numeric(12,2) as gross_sales,
+            coalesce(sum(b.recorded_cost) filter(where b.included),0)::numeric(12,2) as recorded_cost,
+            coalesce(sum(b.gross_sales-b.recorded_cost-b.expenses) filter(where b.included),0)::numeric(12,2) as estimated_profit,
+            count(*) filter(where b.included and b.missing_cost)::int as orders_missing_cost
+          from periods p left join base b
+            on (b.created_at at time zone 'Europe/Kyiv')::date >= p.from_date
+            and (p.period<>'today' or (b.created_at at time zone 'Europe/Kyiv')::date=(now() at time zone 'Europe/Kyiv')::date)
+          group by p.period,p.from_date
+          order by case p.period when 'today' then 1 when 'week' then 2 else 3 end
+        `);
+        const metrics={};
+        for(const row of rows){
+          const missing=Number(row.orders_missing_cost)||0;
+          metrics[row.period]={orders_count:Number(row.orders_count)||0,manual_sales_count:Number(row.manual_sales_count)||0,
+            gross_sales:row.gross_sales,recorded_cost:row.recorded_cost,estimated_profit:row.estimated_profit,
+            profit:missing===0?row.estimated_profit:null,orders_missing_cost:missing,profit_is_complete:missing===0};
+        }
+        const activeOffers=await pool.query(`select count(*)::int as count from supplier_offers o join suppliers s on s.id=o.supplier_id
+          where o.is_active=true and s.is_active=true and o.availability='available' and o.purchase_cost is null`);
+        return json(res,200,{finance:metrics.today||{orders_count:0,manual_sales_count:0,gross_sales:'0.00',recorded_cost:'0.00',estimated_profit:'0.00',profit:'0.00',orders_missing_cost:0,profit_is_complete:true},
+          periods:metrics,active_offers_missing_cost:activeOffers.rows[0].count,
+          note:'Загальна фінансова статистика включає інтернет-замовлення та ручні продажі. Чистий прибуток враховує собівартість товарів і додаткові витрати ручних продажів.'});
+      }
+      return json(res,404,{error:'Адмін-маршрут не знайдено.'});
+    }
+    return json(res,404,{error:'Маршрут не знайдено'});
+  } catch (error) {
+    const status=Number(error.status)||500;
+    if(status>=500) console.error('API error:',error.message);
+    return json(res,status,{error:status===503?'Базу даних ще не підключено.':status>=500?'Помилка сервера. Спробуйте пізніше.':error.message});
+  }
+}
+// HTTP server startup is provided by render-server.js. Cloudflare Pages calls handle() directly.
+
           group by p.id,p.sku,p.name order by p.name
         `);
         return json(res,200,{products:rows});
