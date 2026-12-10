@@ -1022,7 +1022,7 @@ async function handleRequest(req, res) {
             coalesce(json_agg(json_build_object('offer_id',o.id,'warehouse_id',s.id,'warehouse_name',s.name,
               'retail_price',o.retail_price,'purchase_cost',o.purchase_cost,'availability',o.availability,
               'offer_active',o.is_active,'supplier_active',s.is_active)
-              order by s.name) filter(where o.id is not null),'[]'::json) as offers
+              order by s.name) filter(where o.id is not null and s.id is not null),'[]'::json) as offers
           from products p
           left join supplier_offers o on o.product_id=p.id
           left join suppliers s on s.id=o.supplier_id and s.name ~ '^Склад [0-9]+
