@@ -401,10 +401,13 @@ async function handleRequest(req, res) {
                 'sku',i.sku_snapshot,
                 'quantity',i.quantity,
                 'unit_price',i.unit_price,
-                'line_total',i.line_total
+                'line_total',i.line_total,
+                'supplier_cost',i.supplier_cost_snapshot
               ) order by i.id)
               from order_items i where i.order_id=o.id
-            ),'[]'::json) as items
+            ),'[]'::json) as items,
+            coalesce((select bool_and(i.supplier_cost_snapshot is not null) from order_items i where i.order_id=o.id),false) as profit_is_complete,
+            (select sum((i.unit_price-coalesce(i.supplier_cost_snapshot,0))*i.quantity) from order_items i where i.order_id=o.id) as profit
           from orders o
           left join suppliers s on s.id=o.supplier_id
           where o.archived_at is null
