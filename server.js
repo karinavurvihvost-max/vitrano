@@ -966,25 +966,35 @@ async function handleRequest(req, res) {
         return json(res,200,result);
       }
       if (req.method === 'GET' && url.pathname === '/api/admin/overview') {
-        const [p,o,s,fin] = await Promise.all([
+        await ensureManualSalesSchema();
+        const [p,o,s,fin,manual] = await Promise.all([
           pool.query('select count(*)::int as count from products'),
           pool.query('select count(*) filter(where archived_at is null)::int as count, count(*) filter(where archived_at is not null)::int as archived_count from orders'),
           pool.query('select count(*)::int as count from suppliers where is_active=true'),
-          pool.query(`select
-            coalesce(sum(i.unit_price*i.quantity),0)::numeric(12,2) as gross_sales,
-            coalesce(sum(coalesce(i.supplier_cost_snapshot,0)*i.quantity),0)::numeric(12,2) as recorded_cost,
-            coalesce(sum((i.unit_price-coalesce(i.supplier_cost_snapshot,0))*i.quantity),0)::numeric(12,2) as estimated_profit,
-            count(distinct o.id) filter(where exists(select 1 from order_items ix where ix.order_id=o.id and ix.supplier_cost_snapshot is null))::int as orders_missing_cost
-          from orders o join order_items i on i.order_id=o.id
-          where o.archived_at is null
-            and lower(trim(o.status)) not in ('cancelled','returned','скасовано','повернення','відмінено')`)
+          pool.query(`with documents as (
+            select o.id,o.created_at,sum(i.unit_price*i.quantity) as gross_sales,
+              sum(coalesce(i.supplier_cost_snapshot,0)*i.quantity) as recorded_cost,
+              sum((i.unit_price-coalesce(i.supplier_cost_snapshot,0))*i.quantity) as estimated_profit,
+              bool_or(i.supplier_cost_snapshot is null) as missing_cost,0::numeric(12,2) as expenses
+            from orders o join order_items i on i.order_id=o.id
+            where o.archived_at is null and lower(trim(o.status)) not in ('cancelled','returned','скасовано','повернення','відмінено')
+            group by o.id
+            union all
+            select m.id,m.created_at,sum(i.unit_price*i.quantity),sum(i.purchase_cost_snapshot*i.quantity),
+              sum((i.unit_price-i.purchase_cost_snapshot)*i.quantity)-m.expenses,
+              bool_or(i.purchase_cost_snapshot is null),m.expenses
+            from manual_sales m join manual_sale_items i on i.sale_id=m.id
+            where m.status='completed' group by m.id,m.created_at,m.expenses
+          ) select coalesce(sum(gross_sales),0)::numeric(12,2) as gross_sales,
+            coalesce(sum(recorded_cost),0)::numeric(12,2) as recorded_cost,
+            coalesce(sum(estimated_profit-expenses),0)::numeric(12,2) as estimated_profit,
+            count(*) filter(where missing_cost)::int as orders_missing_cost from documents`),
+          pool.query("select count(*)::int as count from manual_sales where status='completed'")
         ]);
         const f=fin.rows[0];
-        return json(res,200,{products:p.rows[0].count,orders:o.rows[0].count,archived_orders:o.rows[0].archived_count,suppliers:s.rows[0].count,
-          revenue:f.estimated_profit,profit:f.orders_missing_cost===0?f.estimated_profit:null,
-          estimated_profit:f.estimated_profit,gross_sales:f.gross_sales,recorded_cost:f.recorded_cost,
-          orders_missing_cost:f.orders_missing_cost,
-          note:f.orders_missing_cost?'Чистий прибуток не можна підтвердити: є замовлення без зафіксованої собівартості.':'Прибуток розраховано за зафіксованою собівартістю товарних позицій.'});
+        return json(res,200,{products:p.rows[0].count,orders:o.rows[0].count,archived_orders:o.rows[0].archived_count,suppliers:s.rows[0].count,manual_sales:manual.rows[0].count,
+          revenue:f.estimated_profit,profit:f.orders_missing_cost===0?f.estimated_profit:null,estimated_profit:f.estimated_profit,gross_sales:f.gross_sales,recorded_cost:f.recorded_cost,
+          orders_missing_cost:f.orders_missing_cost,note:f.orders_missing_cost?'Чистий прибуток не можна підтвердити: є замовлення без зафіксованої собівартості.':'Прибуток включає інтернет-замовлення та ручні продажі за зафіксованою собівартістю.'});
       }
       if(req.method==='GET'&&url.pathname==='/api/admin/reviews'){
         const {rows}=await pool.query("select r.id,r.product_id,r.rating,r.body,r.status,r.admin_reply,r.created_at,p.name as product_name,coalesce(c.full_name,'Покупець') as customer_name from reviews r join products p on p.id=r.product_id left join customers c on c.id=r.customer_id order by case when r.status='pending' then 0 else 1 end,r.created_at desc limit 300");
