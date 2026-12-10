@@ -662,8 +662,9 @@ async function loadManualSales(){
   document.querySelectorAll('#manualSaleItems [data-manual-row]').forEach(row=>{
    const product=row.querySelector('[data-field="product"]');
    const previous=product.value;
-   product.innerHTML='<option value="">Оберіть товар</option>'+manualSaleCatalog.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.name)+(p.sku?' · '+esc(p.sku):'')+'</option>').join('');
+   row.querySelector('[data-field="product-cards"]').innerHTML=manualSaleProductCards(row.querySelector('[data-field="product-search"]').value);
    product.value=previous;
+   if(previous)manualSaleProductChanged(Number(row.dataset.manualRow));
   });
  }
  renderManualSalesHistory();manualSaleTotals();
