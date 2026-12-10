@@ -1025,7 +1025,9 @@ async function handleRequest(req, res) {
               order by s.name) filter(where o.id is not null and s.id is not null),'[]'::json) as offers
           from products p
           left join supplier_offers o on o.product_id=p.id
-          left join suppliers s on s.id=o.supplier_id and s.name ~ '^Склад [0-9]+
+          left join suppliers s on s.id=o.supplier_id and s.name ~ '^Склад [0-9]+$'
+          group by p.id,p.sku,p.name
+          order by p.name
         `);
         return json(res,200,{products:rows});
       }
