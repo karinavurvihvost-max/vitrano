@@ -981,7 +981,7 @@ async function handleRequest(req, res) {
             group by o.id
             union all
             select m.id,m.created_at,sum(i.unit_price*i.quantity),sum(i.purchase_cost_snapshot*i.quantity),
-              sum((i.unit_price-i.purchase_cost_snapshot)*i.quantity)-m.expenses,
+              sum((i.unit_price-i.purchase_cost_snapshot)*i.quantity),
               bool_or(i.purchase_cost_snapshot is null),m.expenses
             from manual_sales m join manual_sale_items i on i.sale_id=m.id
             where m.status='completed' group by m.id,m.created_at,m.expenses
