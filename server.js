@@ -1385,23 +1385,34 @@ async function handleRequest(req, res) {
         return json(res,200,{message:'Замовлення оновлено.'});
       }
       if(req.method==='GET'&&url.pathname==='/api/admin/finance'){
+        await ensureManualSalesSchema();
         const {rows}=await pool.query(`
           with base as (
-            select o.id,o.created_at,o.status,i.unit_price,i.supplier_cost_snapshot,i.quantity,
-              (lower(trim(o.status)) not in ('cancelled','returned','скасовано','повернення','відмінено')) as included
-            from orders o join order_items i on i.order_id=o.id
-            where o.archived_at is null
+            select o.id,'order'::text as kind,o.created_at,
+              (lower(trim(o.status)) not in ('cancelled','returned','скасовано','повернення','відмінено')) as included,
+              sum(i.unit_price*i.quantity) as gross_sales,
+              sum(coalesce(i.supplier_cost_snapshot,0)*i.quantity) as recorded_cost,
+              bool_or(i.supplier_cost_snapshot is null) as missing_cost,0::numeric(12,2) as expenses
+            from orders o join order_items i on i.order_id=o.id where o.archived_at is null
+            group by o.id,o.created_at,o.status
+            union all
+            select m.id,'manual_sale'::text,m.created_at,(m.status='completed'),
+              sum(i.unit_price*i.quantity),sum(i.purchase_cost_snapshot*i.quantity),
+              bool_or(i.purchase_cost_snapshot is null),m.expenses
+            from manual_sales m join manual_sale_items i on i.sale_id=m.id
+            group by m.id,m.created_at,m.status,m.expenses
           ), periods as (
             select 'today'::text as period, (now() at time zone 'Europe/Kyiv')::date as from_date
             union all select 'week', date_trunc('week',now() at time zone 'Europe/Kyiv')::date
             union all select 'month', date_trunc('month',now() at time zone 'Europe/Kyiv')::date
           )
           select p.period,
-            count(distinct b.id) filter(where b.included)::int as orders_count,
-            coalesce(sum(b.unit_price*b.quantity) filter(where b.included),0)::numeric(12,2) as gross_sales,
-            coalesce(sum(b.supplier_cost_snapshot*b.quantity) filter(where b.included and b.supplier_cost_snapshot is not null),0)::numeric(12,2) as recorded_cost,
-            coalesce(sum((b.unit_price-coalesce(b.supplier_cost_snapshot,0))*b.quantity) filter(where b.included),0)::numeric(12,2) as estimated_profit,
-            count(distinct b.id) filter(where b.included and b.supplier_cost_snapshot is null)::int as orders_missing_cost
+            count(*) filter(where b.included and b.kind='order')::int as orders_count,
+            count(*) filter(where b.included and b.kind='manual_sale')::int as manual_sales_count,
+            coalesce(sum(b.gross_sales) filter(where b.included),0)::numeric(12,2) as gross_sales,
+            coalesce(sum(b.recorded_cost) filter(where b.included),0)::numeric(12,2) as recorded_cost,
+            coalesce(sum(b.gross_sales-b.recorded_cost-b.expenses) filter(where b.included),0)::numeric(12,2) as estimated_profit,
+            count(*) filter(where b.included and b.missing_cost)::int as orders_missing_cost
           from periods p left join base b
             on (b.created_at at time zone 'Europe/Kyiv')::date >= p.from_date
             and (p.period<>'today' or (b.created_at at time zone 'Europe/Kyiv')::date=(now() at time zone 'Europe/Kyiv')::date)
@@ -1411,16 +1422,15 @@ async function handleRequest(req, res) {
         const metrics={};
         for(const row of rows){
           const missing=Number(row.orders_missing_cost)||0;
-          metrics[row.period]={orders_count:Number(row.orders_count)||0,gross_sales:row.gross_sales,
-            recorded_cost:row.recorded_cost,estimated_profit:row.estimated_profit,
-            profit:missing===0?row.estimated_profit:null,orders_missing_cost:missing,
-            profit_is_complete:missing===0};
+          metrics[row.period]={orders_count:Number(row.orders_count)||0,manual_sales_count:Number(row.manual_sales_count)||0,
+            gross_sales:row.gross_sales,recorded_cost:row.recorded_cost,estimated_profit:row.estimated_profit,
+            profit:missing===0?row.estimated_profit:null,orders_missing_cost:missing,profit_is_complete:missing===0};
         }
         const activeOffers=await pool.query(`select count(*)::int as count from supplier_offers o join suppliers s on s.id=o.supplier_id
           where o.is_active=true and s.is_active=true and o.availability='available' and o.purchase_cost is null`);
-        return json(res,200,{finance:metrics.today||{orders_count:0,gross_sales:'0.00',recorded_cost:'0.00',estimated_profit:'0.00',profit:'0.00',orders_missing_cost:0,profit_is_complete:true},
+        return json(res,200,{finance:metrics.today||{orders_count:0,manual_sales_count:0,gross_sales:'0.00',recorded_cost:'0.00',estimated_profit:'0.00',profit:'0.00',orders_missing_cost:0,profit_is_complete:true},
           periods:metrics,active_offers_missing_cost:activeOffers.rows[0].count,
-          note:'Profit is shown only when all included order items have a saved purchase cost. Estimated profit treats missing cost as zero and may be overstated.'});
+          note:'Загальна фінансова статистика включає інтернет-замовлення та ручні продажі. Чистий прибуток враховує собівартість товарів і додаткові витрати ручних продажів.'});
       }
       return json(res,404,{error:'Адмін-маршрут не знайдено.'});
     }
