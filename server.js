@@ -392,10 +392,13 @@ async function handleRequest(req, res) {
         const limit = Math.max(1, Math.min(50, Math.trunc(Number(url.searchParams.get('limit')) || (recent ? 10 : 25))));
         const { rows } = await pool.query(`
           select o.id,o.order_number,o.status,o.subtotal,o.created_at,
+            o.customer_name,o.customer_phone,o.carrier,o.region,o.city,o.branch,
+            o.payment_status,o.delivery_status,o.ttn,
             coalesce(s.name,'Склад') as warehouse_name,
             coalesce((
               select json_agg(json_build_object(
                 'name',i.product_name_snapshot,
+                'sku',i.sku_snapshot,
                 'quantity',i.quantity,
                 'unit_price',i.unit_price,
                 'line_total',i.line_total
