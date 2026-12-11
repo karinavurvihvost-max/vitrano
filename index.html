@@ -1247,7 +1247,7 @@ function showAccountTab(tab){
 }
 function renderAccountFavorites(){
  const target=document.querySelector('#accountFavoritesGrid');if(!target)return;
- const ids=[...favorites];const list=(products||demoProducts).filter(p=>ids.includes(String(p.id)));
+ const ids=[...favorites];const list=demoProducts.filter(p=>ids.includes(String(p.id)));
  if(!list.length){target.innerHTML='<div class="va-empty" style="grid-column:1/-1"><div class="va-empty-icon">♡</div>В обраному поки немає товарів.</div>';return}
  target.innerHTML=list.map(p=>'<article class="va-favorite-item"><div onclick="closeSectionWindow();openDetail(&quot;'+p.id+'&quot;)">'+imageMarkup(p)+'</div><b>'+esc(p.name)+'</b><strong>'+money(Number(p.price||p.offers?.[0]?.retail_price||0))+'</strong><button class="ghost" type="button" onclick="removeAccountFavorite(&quot;'+p.id+'&quot;)">Видалити</button></article>').join('');
 }
