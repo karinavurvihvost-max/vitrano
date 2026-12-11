@@ -2261,5 +2261,42 @@ body.vitrano-neon #detailcontent .review-form textarea{color:#f1f8ff!important;b
 body.vitrano-neon #detailcontent .review-form textarea::placeholder{color:#91a9c2!important}
 @media(max-width:620px){body.vitrano-neon #products.products{gap:10px!important}body.vitrano-neon #products .product{padding:9px!important;border-radius:20px!important}body.vitrano-neon #products .product-image{border-radius:15px!important}body.vitrano-neon #products .product h3{font-size:14px!important;min-height:2.6em}body.vitrano-neon #products .product .price{font-size:19px!important}body.vitrano-neon #detailcontent .detail-photo{width:min(100%,290px)!important;max-height:290px!important}body.vitrano-neon #detailcontent .detail-actions{margin-top:12px}}
 
+
+/* Compact mobile product detail layout */
+@media(max-width:620px){
+ body.vitrano-neon #detailcontent.modal{padding:9px 10px calc(10px + env(safe-area-inset-bottom))!important}
+ body.vitrano-neon #detailcontent .detail-photo{
+  width:min(100%,228px)!important;max-height:228px!important;
+  margin:5px auto 9px!important;border-radius:15px!important;
+ }
+ body.vitrano-neon #detailcontent .product-detail-title{
+  margin:7px 0 5px!important;padding:0 0 6px 10px!important;
+  font-size:clamp(19px,4.8vw,22px)!important;line-height:1.16!important;
+ }
+ body.vitrano-neon #detailcontent .product-detail-title:before{width:3px;bottom:8px}
+ body.vitrano-neon #detailcontent .product-detail-title:after{left:10px;width:34px}
+ body.vitrano-neon #detailcontent .compare-heading{font-size:14px!important;margin:6px 0 4px!important}
+ body.vitrano-neon #detailcontent .warehouse-compare-row{gap:7px!important;margin:0!important}
+ body.vitrano-neon #detailcontent .warehouse-compare-row .supplier-option{
+  min-height:88px!important;padding:7px 8px!important;margin:0!important;
+  border-radius:13px!important;gap:5px!important;
+ }
+ body.vitrano-neon #detailcontent .warehouse-compare-row .supplier-option-info{gap:2px!important}
+ body.vitrano-neon #detailcontent .warehouse-compare-row .supplier-option-info b{font-size:12px!important;line-height:1.2!important}
+ body.vitrano-neon #detailcontent .warehouse-compare-row .supplier-option-info .muted{font-size:10px!important;line-height:1.2!important}
+ body.vitrano-neon #detailcontent .warehouse-compare-row .supplier-option strong{font-size:13px!important;padding:5px 8px!important}
+ body.vitrano-neon #detailcontent>p.muted{
+  -webkit-line-clamp:2!important;font-size:11px!important;line-height:1.32!important;
+  margin:5px 0 7px!important;
+ }
+ body.vitrano-neon #detailcontent .detail-actions{
+  margin:8px -10px -10px!important;padding:9px 10px calc(8px + env(safe-area-inset-bottom))!important;
+  gap:8px!important;
+ }
+ body.vitrano-neon #detailcontent .detail-favorite{min-height:46px!important;padding:8px 12px!important;font-size:13px!important}
+ body.vitrano-neon #detailcontent .detail-add-cart{min-height:46px!important;padding:9px 12px!important;font-size:15px!important}
+ body.vitrano-neon #detailcontent .review-panel{margin-top:8px!important;padding:11px!important}
+}
+
 </style>
 </body></html>
