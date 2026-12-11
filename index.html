@@ -1251,7 +1251,7 @@ function renderAccountFavorites(){
  if(!list.length){target.innerHTML='<div class="va-empty" style="grid-column:1/-1"><div class="va-empty-icon">♡</div>В обраному поки немає товарів.</div>';return}
  target.innerHTML=list.map(p=>'<article class="va-favorite-item"><div onclick="closeSectionWindow();openDetail(&quot;'+p.id+'&quot;)">'+imageMarkup(p)+'</div><b>'+esc(p.name)+'</b><strong>'+money(Number(p.price||p.offers?.[0]?.retail_price||0))+'</strong><button class="ghost" type="button" onclick="removeAccountFavorite(&quot;'+p.id+'&quot;)">Видалити</button></article>').join('');
 }
-function removeAccountFavorite(id){favorites=favorites.filter(x=>String(x)!==String(id));saveStore('vitrano_favorites',favorites);renderAccountFavorites();showToast('Товар видалено з обраного')}
+function removeAccountFavorite(id){favorites=new Set([...favorites].filter(x=>String(x)!==String(id)));saveDemoCart();renderAccountFavorites();showToast('Товар видалено з обраного')}
 
 function renderCustomerAccount(){
  const body=document.querySelector('#sectionbody');if(!body)return;
@@ -2335,5 +2335,5 @@ body.vitrano-neon #detailcontent .review-form textarea::placeholder{color:#91a9c
 #sectionbody .va-favorite-item button{width:100%;margin-top:7px}
 @media(min-width:520px){#sectionbody .va-account-tabs{grid-template-columns:repeat(4,minmax(0,1fr))}}
 
-</style>
+\n#sectionbody [hidden]{display:none!important}\n</style>
 </body></html>
