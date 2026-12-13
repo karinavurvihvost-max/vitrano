@@ -40,6 +40,7 @@ let ALLOWED_ORIGINS = new Set([ALLOWED_ORIGIN, 'https://vitrano-storefront.onren
 let OPEN_ADMIN_ACCESS = process.env.OPEN_ADMIN_ACCESS === 'true';
 let ADMIN_API_TOKEN = process.env.ADMIN_API_TOKEN || '';
 let TELEGRAM_EVENTS = null;
+let VAPID_PUBLIC_KEY = process.env.VAPID_PUBLIC_KEY || '';
 
 export function configureRuntime(config = {}) {
   if (typeof config.allowedOrigin === 'string' && config.allowedOrigin.startsWith('https://')) {
@@ -49,6 +50,7 @@ export function configureRuntime(config = {}) {
   if (typeof config.adminApiToken === 'string') ADMIN_API_TOKEN = config.adminApiToken;
   if (typeof config.openAdminAccess === 'boolean') OPEN_ADMIN_ACCESS = config.openAdminAccess;
   if (config.telegramEvents && typeof config.telegramEvents.put === 'function') TELEGRAM_EVENTS = config.telegramEvents;
+  if (typeof config.vapidPublicKey === 'string') VAPID_PUBLIC_KEY = config.vapidPublicKey;
 }
 
 const RATE_WINDOW_MS = 60_000, RATE_MAX = 12, requests = new Map();
@@ -325,6 +327,19 @@ async function ensureCustomerNotificationsSchema() {
     created_at timestamptz not null default now()
   )`);
   await pool.query('create index if not exists customer_notifications_customer_created_idx on customer_notifications(customer_id,created_at desc)');
+}
+async function ensurePushSubscriptionsSchema() {
+  await pool.query(`create table if not exists customer_push_subscriptions (
+    id uuid primary key default gen_random_uuid(),
+    customer_id uuid not null references customers(id) on delete cascade,
+    endpoint text not null unique,
+    p256dh text not null,
+    auth text not null,
+    user_agent text,
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now()
+  )`);
+  await pool.query('create index if not exists customer_push_subscriptions_customer_idx on customer_push_subscriptions(customer_id)');
 }
 async function createOrderNotification(customerId, orderId, type, title, body, data={}) {
   if (!customerId) return;
@@ -617,6 +632,30 @@ async function handleRequest(req, res) {
         return json(res,200,{token,customer:{id:rows[0].id,full_name:rows[0].full_name,phone:rows[0].phone}});
       }
       if (req.method === 'POST' && url.pathname === '/api/customer/logout') { const customer=await customerFromRequest(req); if(customer) await pool.query('update customers set session_token_hash=null,session_expires_at=null where id=$1',[customer.id]); return json(res,200,{ok:true}); }
+      if (url.pathname === '/api/customer/push-public-key' && req.method === 'GET') {
+        return json(res,200,{public_key:VAPID_PUBLIC_KEY||null});
+      }
+      if (url.pathname === '/api/customer/push-subscription') {
+        const customer=await customerFromRequest(req);
+        if(!customer)return json(res,401,{error:'Увійдіть до кабінету.'});
+        await ensurePushSubscriptionsSchema();
+        if(req.method==='POST'){
+          const b=await readBody(req), sub=b.subscription||{};
+          const endpoint=String(sub.endpoint||''), p256dh=String(sub.keys?.p256dh||''), auth=String(sub.keys?.auth||'');
+          let valid=false;try{const u=new URL(endpoint);valid=u.protocol==='https:'&&u.hostname.length>0}catch{}
+          if(!valid||p256dh.length<20||p256dh.length>200||auth.length<10||auth.length>100)return json(res,400,{error:'Некоректна підписка push-повідомлень.'});
+          await pool.query(`insert into customer_push_subscriptions(customer_id,endpoint,p256dh,auth,user_agent)
+            values($1,$2,$3,$4,$5) on conflict(endpoint) do update set customer_id=excluded.customer_id,p256dh=excluded.p256dh,auth=excluded.auth,user_agent=excluded.user_agent,updated_at=now()`,
+            [customer.id,endpoint,p256dh,auth,safeString(req.headers['user-agent']||'',300)]);
+          return json(res,201,{ok:true,message:'Пристрій зареєстровано для push-повідомлень.'});
+        }
+        if(req.method==='DELETE'){
+          const b=await readBody(req), endpoint=String(b.endpoint||'');
+          if(endpoint)await pool.query('delete from customer_push_subscriptions where customer_id=$1 and endpoint=$2',[customer.id,endpoint]);
+          return json(res,200,{ok:true});
+        }
+        return json(res,405,{error:'Метод не підтримується.'});
+      }
       if (url.pathname === '/api/customer/notifications') {
         const customer=await customerFromRequest(req);
         if(!customer)return json(res,401,{error:'Увійдіть до кабінету.'});
