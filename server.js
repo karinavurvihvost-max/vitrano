@@ -817,6 +817,17 @@ async function handleRequest(req, res) {
             values($1,$2,$3,$4,$5,$6,$7,$8)`,
             [order.id,o.product_id,o.id,o.product_name,o.product_sku,o.purchase_cost,o.effective_price,merged.get(id)]);
         }
+        // Record completed orders server-side so the funnel does not depend on
+        // a browser beacon surviving navigation or a mobile connection drop.
+        const analyticsTable = await client.query("select to_regclass('public.site_analytics_events') as table_name");
+        if (analyticsTable.rows[0]?.table_name) {
+          const orderVisitorHash = createHash('sha256').update('customer:' + customerRows[0].id).digest('hex');
+          await client.query(
+            `insert into site_analytics_events(visitor_hash,event_type,page_path,metadata)
+             values($1,'order_completed','/checkout',$2::jsonb)`,
+            [orderVisitorHash, JSON.stringify({ order_number: order.order_number, item_count: ids.reduce((n,id)=>n+merged.get(id),0), subtotal: Number(order.subtotal) })]
+          );
+        }
         await client.query('COMMIT');
         if (TELEGRAM_EVENTS) {
           try {
