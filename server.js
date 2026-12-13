@@ -311,6 +311,27 @@ async function ensureCustomerAuthSchema() {
   await pool.query('alter table customers add column if not exists session_token_hash text');
   await pool.query('alter table customers add column if not exists session_expires_at timestamptz');
 }
+async function ensureCustomerNotificationsSchema() {
+  await pool.query(`create table if not exists customer_notifications (
+    id uuid primary key default gen_random_uuid(),
+    customer_id uuid not null references customers(id) on delete cascade,
+    order_id uuid references orders(id) on delete set null,
+    type text not null,
+    title text not null,
+    body text not null,
+    url text not null default '/account',
+    data jsonb not null default '{}'::jsonb,
+    read_at timestamptz,
+    created_at timestamptz not null default now()
+  )`);
+  await pool.query('create index if not exists customer_notifications_customer_created_idx on customer_notifications(customer_id,created_at desc)');
+}
+async function createOrderNotification(customerId, orderId, type, title, body, data={}) {
+  if (!customerId) return;
+  await ensureCustomerNotificationsSchema();
+  await pool.query('insert into customer_notifications(customer_id,order_id,type,title,body,data) values($1,$2,$3,$4,$5,$6::jsonb)',
+    [customerId,orderId,type,title,body,JSON.stringify(data)]);
+}
 async function customerFromRequest(req) {
   const auth = req.headers.authorization || '';
   if (!auth.startsWith('Bearer ')) return null;
@@ -596,6 +617,23 @@ async function handleRequest(req, res) {
         return json(res,200,{token,customer:{id:rows[0].id,full_name:rows[0].full_name,phone:rows[0].phone}});
       }
       if (req.method === 'POST' && url.pathname === '/api/customer/logout') { const customer=await customerFromRequest(req); if(customer) await pool.query('update customers set session_token_hash=null,session_expires_at=null where id=$1',[customer.id]); return json(res,200,{ok:true}); }
+      if (url.pathname === '/api/customer/notifications') {
+        const customer=await customerFromRequest(req);
+        if(!customer)return json(res,401,{error:'Увійдіть до кабінету.'});
+        await ensureCustomerNotificationsSchema();
+        if(req.method==='GET'){
+          const {rows}=await pool.query('select id,order_id,type,title,body,url,data,read_at,created_at from customer_notifications where customer_id=$1 order by created_at desc limit 50',[customer.id]);
+          const unread=await pool.query('select count(*)::int as count from customer_notifications where customer_id=$1 and read_at is null',[customer.id]);
+          return json(res,200,{notifications:rows,unread_count:unread.rows[0].count});
+        }
+        if(req.method==='PATCH'){
+          const b=await readBody(req);
+          if(!/^[0-9a-f-]{36}$/i.test(String(b.id||'')))return json(res,400,{error:'Некоректне сповіщення.'});
+          await pool.query('update customer_notifications set read_at=coalesce(read_at,now()) where id=$1 and customer_id=$2',[b.id,customer.id]);
+          return json(res,200,{ok:true});
+        }
+        return json(res,405,{error:'Метод не підтримується.'});
+      }
       if (req.method === 'GET' && url.pathname === '/api/customer/me') {
         const customer=await customerFromRequest(req); if(!customer)return json(res,401,{error:'Увійдіть до кабінету.'});
         const {rows}=await pool.query('select o.id,o.order_number,o.status,o.payment_status,o.delivery_status,o.subtotal,o.created_at,o.carrier,o.region,o.city,o.branch,o.ttn,s.name as warehouse_name,coalesce((select json_agg(json_build_object(\'name\',i.product_name_snapshot,\'product_id\',i.product_id,\'offer_id\',i.offer_id,\'quantity\',i.quantity,\'unit_price\',i.unit_price,\'line_total\',i.line_total)) from order_items i where i.order_id=o.id),\'[]\'::json) as items from orders o left join suppliers s on s.id=o.supplier_id where o.customer_id=$1 order by o.created_at desc limit 50',[customer.id]);
@@ -1405,8 +1443,20 @@ async function handleRequest(req, res) {
         const b=await readBody(req), allowed=['new','checking','confirmed','sent_to_supplier','shipped','delivered','cancelled','returned'];
         if(!allowed.includes(b.status))return json(res,400,{error:'Некоректний статус замовлення.'});
         const delivery=b.status==='shipped'?'shipped':b.status==='delivered'?'delivered':b.status==='returned'?'returned':b.status==='cancelled'?'not_shipped':null;
+        const before=await pool.query('select id,customer_id,order_number,status,ttn from orders where id=$1',[orderMatch[1]]);
+        if(!before.rowCount)return json(res,404,{error:'Замовлення не знайдено.'});
+        const previous=before.rows[0], nextTtn=b.ttn?safeString(b.ttn,80):previous.ttn;
         await pool.query('update orders set status=$1,ttn=coalesce($2,ttn),delivery_status=coalesce($3,delivery_status),updated_at=now() where id=$4',
           [b.status,b.ttn?safeString(b.ttn,80):null,delivery,orderMatch[1]]);
+        if(previous.status!==b.status){
+          const labels={new:'Створено',checking:'Перевіряємо наявність',confirmed:'Замовлення підтверджено',sent_to_supplier:'Замовлення передано в обробку',shipped:'Замовлення відправлено',delivered:'Замовлення доставлено',cancelled:'Замовлення скасовано',returned:'Оформлено повернення'};
+          await createOrderNotification(previous.customer_id,previous.id,'order_status',labels[b.status]||'Оновлено статус замовлення',
+            'Замовлення №'+previous.order_number+': '+(labels[b.status]||b.status)+'.',{order_number:previous.order_number,status:b.status});
+        }
+        if(nextTtn && nextTtn!==previous.ttn){
+          await createOrderNotification(previous.customer_id,previous.id,'tracking_number','Додано номер накладної',
+            'Замовлення №'+previous.order_number+'. ТТН: '+nextTtn,{order_number:previous.order_number,ttn:nextTtn});
+        }
         await pool.query('insert into audit_log(action,entity_type,entity_id,details) values($1,$2,$3,$4)',['order.update','order',orderMatch[1],JSON.stringify({status:b.status,ttn:b.ttn||null})]);
         return json(res,200,{message:'Замовлення оновлено.'});
       }
