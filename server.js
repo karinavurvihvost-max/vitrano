@@ -574,9 +574,13 @@ async function handleRequest(req, res) {
         const token=randomBytes(32).toString('base64url');
         const result=await pool.query('insert into customers(full_name,phone,password_hash,session_token_hash,session_expires_at) values($1,$2,$3,$4,now()+interval \'30 days\') on conflict(phone) do update set full_name=excluded.full_name,password_hash=excluded.password_hash,session_token_hash=excluded.session_token_hash,session_expires_at=excluded.session_expires_at,updated_at=now() returning id,full_name,phone',[name,phone,passwordHash(password),hashToken(token)]);
         await pool.query(`create table if not exists site_analytics_events (
-          id bigserial primary key, visitor_hash text not null, event_type text not null check(event_type in ('visit','registration')),
-          page_path text not null default '/', created_at timestamptz not null default now()
-        )`);
+          id bigserial primary key, visitor_hash text not null, event_type text not null,
+          page_path text not null default '/', metadata jsonb not null default '{}'::jsonb, created_at timestamptz not null default now()
+        );
+        alter table site_analytics_events drop constraint if exists site_analytics_events_event_type_check;
+        alter table site_analytics_events add constraint site_analytics_events_event_type_check
+          check(event_type in ('visit','registration','product_view','add_to_cart','checkout_started','order_completed'));
+        alter table site_analytics_events add column if not exists metadata jsonb not null default '{}'::jsonb`);
         await pool.query("insert into site_analytics_events(visitor_hash,event_type,page_path) values($1,'registration','/account')",
           [createHash('sha256').update('customer:'+result.rows[0].id).digest('hex')]);
         return json(res,201,{token,customer:result.rows[0]});
@@ -674,15 +678,34 @@ async function handleRequest(req, res) {
       const path=safeString(b.path||'/',200);
       if(!/^[a-f0-9-]{20,80}$/i.test(visitor)) return json(res,400,{error:'Некоректний ідентифікатор відвідувача.'});
       await pool.query(`create table if not exists site_analytics_events (
-        id bigserial primary key, visitor_hash text not null, event_type text not null check(event_type in ('visit','registration')),
-        page_path text not null default '/', created_at timestamptz not null default now()
-      )`);
+          id bigserial primary key, visitor_hash text not null, event_type text not null,
+          page_path text not null default '/', metadata jsonb not null default '{}'::jsonb, created_at timestamptz not null default now()
+        );
+        alter table site_analytics_events drop constraint if exists site_analytics_events_event_type_check;
+        alter table site_analytics_events add constraint site_analytics_events_event_type_check
+          check(event_type in ('visit','registration','product_view','add_to_cart','checkout_started','order_completed'));
+        alter table site_analytics_events add column if not exists metadata jsonb not null default '{}'::jsonb`);
       const visitorHash=createHash('sha256').update(visitor).digest('hex');
       await pool.query(`insert into site_analytics_events(visitor_hash,event_type,page_path)
         select $1,'visit',$2 where not exists (
           select 1 from site_analytics_events where visitor_hash=$1 and event_type='visit'
           and created_at > now()-interval '30 minutes'
         )`,[visitorHash,path]);
+      return json(res,200,{ok:true});
+    }
+    if (req.method === 'POST' && url.pathname === '/api/analytics/event') {
+      requireDb();
+      if (rateLimited(req)) return json(res,429,{error:'Спробуйте пізніше.'});
+      const b=await readBody(req);
+      const visitor=String(b.visitor_id||'');
+      const eventType=safeString(b.event_type,40);
+      const path=safeString(b.path||'/',200);
+      const allowed=['product_view','add_to_cart','checkout_started','order_completed'];
+      if(!/^[a-f0-9-]{20,80}$/i.test(visitor)||!allowed.includes(eventType)) return json(res,400,{error:'Некоректна аналітична подія.'});
+      const metadata={product_id:safeString(b.product_id||'',80),product_name:safeString(b.product_name||'',160)};
+      const visitorHash=createHash('sha256').update(visitor).digest('hex');
+      await pool.query(`insert into site_analytics_events(visitor_hash,event_type,page_path,metadata) values($1,$2,$3,$4::jsonb)`,
+        [visitorHash,eventType,path,JSON.stringify(metadata)]);
       return json(res,200,{ok:true});
     }
     if (req.method === 'POST' && url.pathname === '/api/orders') {
@@ -863,9 +886,13 @@ async function handleRequest(req, res) {
         )`);
 
         await pool.query(`create table if not exists site_analytics_events (
-          id bigserial primary key, visitor_hash text not null, event_type text not null check(event_type in ('visit','registration')),
-          page_path text not null default '/', created_at timestamptz not null default now()
-        )`);
+          id bigserial primary key, visitor_hash text not null, event_type text not null,
+          page_path text not null default '/', metadata jsonb not null default '{}'::jsonb, created_at timestamptz not null default now()
+        );
+        alter table site_analytics_events drop constraint if exists site_analytics_events_event_type_check;
+        alter table site_analytics_events add constraint site_analytics_events_event_type_check
+          check(event_type in ('visit','registration','product_view','add_to_cart','checkout_started','order_completed'));
+        alter table site_analytics_events add column if not exists metadata jsonb not null default '{}'::jsonb`);
         const {rows}=await pool.query(`
           select
             (select count(distinct visitor_hash)::int from site_analytics_events where event_type='visit') as unique_visitors_total,
@@ -880,7 +907,11 @@ async function handleRequest(req, res) {
             (select count(*)::int from pwa_installs where first_seen >= now()-interval '7 days') as installs_7d,
             (select count(*)::int from pwa_installs where platform='android') as installs_android,
             (select count(*)::int from pwa_installs where platform='ios') as installs_ios,
-            (select count(*)::int from pwa_installs where platform in ('desktop','other')) as installs_other
+            (select count(*)::int from pwa_installs where platform in ('desktop','other')) as installs_other,
+            (select count(*)::int from site_analytics_events where event_type='product_view' and created_at >= now()-interval '30 days') as product_views_30d,
+            (select count(*)::int from site_analytics_events where event_type='add_to_cart' and created_at >= now()-interval '30 days') as add_to_cart_30d,
+            (select count(*)::int from site_analytics_events where event_type='checkout_started' and created_at >= now()-interval '30 days') as checkout_started_30d,
+            (select count(*)::int from site_analytics_events where event_type='order_completed' and created_at >= now()-interval '30 days') as tracked_orders_30d
         `);
         const daily=await pool.query(`
           with days as (
